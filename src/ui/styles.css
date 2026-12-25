@@ -1671,14 +1671,16 @@ button, input, select {
     gap: 4px;
     min-width: 0;
   }
+  /* BB-A20: banner uses the free width of the controls row and wraps (max 2 tight lines) instead of ellipsizing */
   .shop-shelf-panel .pick-banner {
     font-size: 9.5px;
     padding: 1px 5px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.15;
     min-width: 0;
-    flex: 0 1 auto;
+    flex: 1 1 auto;
   }
   .shop-shelf-panel .shop-shelf-controls .btn {
     font-size: 9.5px;
@@ -1686,5 +1688,8 @@ button, input, select {
     white-space: nowrap;
     flex: 0 0 auto;
   }
+  /* BB-A20: moving a shelf relic adds Sell beside Rotate/Cancel; trim control padding so the longest name wraps to at most 2 lines */
+  .shop-shelf-panel .shop-shelf-controls:has(.btn + .btn + .btn) { gap: 3px; }
+  .shop-shelf-panel .shop-shelf-controls:has(.btn + .btn + .btn) .btn { padding: 1px 3px; }
   .shop-offers-col .offer-foot .btn { padding: 2px 2px; border-width: 6px 5px; font-size: 10px; }
 }

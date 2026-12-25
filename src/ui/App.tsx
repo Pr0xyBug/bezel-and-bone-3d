@@ -552,9 +552,9 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                     {shopPick ? (
                       <>
                         <span class="pick-banner">
-                          {shopPick.kind === 'buyRelic' && `Placing ${shopPick.def.name} (rot ${shopPick.rot * 90}°)`}
+                          {shopPick.kind === 'buyRelic' && `${shopPick.def.name} · ${shopPick.rot * 90}°`}
                           {shopPick.kind === 'buyReagent' && `Socketing/Placing ${shopPick.def.name}`}
-                          {shopPick.kind === 'moveRelic' && `Moving ${shopPick.def.name} (rot ${shopPick.rot * 90}°)`}
+                          {shopPick.kind === 'moveRelic' && `${shopPick.def.name} · ${shopPick.rot * 90}°`}
                           {shopPick.kind === 'moveReagent' && `Moving ${shopPick.def.name}`}
                         </span>
                         {(shopPick.kind === 'buyRelic' || shopPick.kind === 'moveRelic') && (
