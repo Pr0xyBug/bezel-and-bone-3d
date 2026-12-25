@@ -25,6 +25,8 @@ function triggerLabel(tr: number, every: number): string {
       case Trigger.ON_CASCADE_DEPTH: return 'On cascade ×2+';
       case Trigger.ON_CRACK: return 'When cracked';
       case Trigger.ON_UNDROWN: return 'When cleared of Silt';
+      // BB-G22: Hollow relics act on tiles that fall through them to deeper rows.
+      case Trigger.ON_OVERFLOW_THROUGH_ME: return 'When a tile passes through';
       default: return 'Passive';
     }
   })();
@@ -90,6 +92,21 @@ function amountExpr(op: EffectOpDef): string {
   return expr;
 }
 
+/** BB-G27: clean Fervour scaling, e.g. "+0.08 Fervour (+0.01 per fire)". */
+function fervourBody(op: EffectOpDef): string {
+  const fmt = (v: number) => {
+    const n = v > 2 ? v / 100 : v;
+    const two = n.toFixed(2);
+    return Math.abs(Number(two) - n) < 1e-9 ? two : n.toFixed(3);
+  };
+  const sc = scalarLabel(op.scalar, op.tileFrom);
+  if (!sc) return `+${fmt(op.base)} Fervour`;
+  const per = op.div > 1 ? op.mult / op.div : op.mult;
+  const unit = op.scalar === Scalar.WEAR ? 'fire' : sc;
+  if (op.base === 0) return `+${fmt(per)} Fervour per ${unit}`;
+  return `+${fmt(op.base)} Fervour (+${fmt(per)} per ${unit})`;
+}
+
 export function formatEffectOp(op: EffectOpDef): string {
   const trig = triggerLabel(op.trigger, op.every);
   const amt = amountExpr(op);
@@ -104,12 +121,17 @@ export function formatEffectOp(op: EffectOpDef): string {
           return `Pierces Ward${tgtSuffix}`;
         }
         return `Deal ${amt} damage (Pierces Ward)${tgtSuffix}`;
-      case Op.FERVOUR: return `+${op.base > 2 ? (op.base / 100).toFixed(2) : amt} Fervour`;
+      case Op.FERVOUR: return fervourBody(op);
       case Op.TEMPER: return `+${amt} Temper`;
       case Op.WICK: return `${op.base >= 0 ? '+' : ''}${amt} Candle`;
       case Op.SILT: return op.base < 0 ? `Clear ${Math.abs(op.base)} Silt${tgtSuffix}` : `+${amt} Silt${tgtSuffix}`;
       case Op.SEDIMENT: return op.base < 0 ? `Clear ${Math.abs(op.base)} Sediment${tgtSuffix}` : `+${amt} Sediment${tgtSuffix}`;
-      case Op.SPAWN_MOTE: return `Drop ${op.count || amt} ${tileName(op.tileTo)} tile${tgtSuffix}`;
+      case Op.SPAWN_MOTE: {
+        // Hollow spawners have no tile_to and no Sign: they drop Bone tiles below themselves.
+        const n = op.count || amt;
+        const tile = op.tileTo >= 0 ? tileName(op.tileTo) : 'Bone';
+        return `Drop ${n} ${tile} tile${String(n) === '1' ? '' : 's'} below${tgtSuffix}`;
+      }
       case Op.CONVERT_TILE: return `Turn ${op.count || amt} tile into ${tileName(op.tileTo)}${tgtSuffix}`;
       case Op.RAISE_PILLAR: return `Expand col +1 row${tgtSuffix}`;
       case Op.GROW_SELF: return 'Grows +1 cell';

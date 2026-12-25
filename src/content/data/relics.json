@@ -245,7 +245,7 @@
       "threshold": 8,
       "rarity": 2,
       "pool": true,
-      "text": "The most demanding footprint below the reliquary tier, and it knows it.",
+      "text": "The biggest relic most shelves can hold, and it knows it.",
       "effects": [
         {
           "op": "TEMPER",
@@ -273,7 +273,7 @@
       "threshold": 3,
       "rarity": 1,
       "pool": true,
-      "text": "Two mouths, one under each column, and a voice that goes straight through a ward.",
+      "text": "One catch under each column, and a voice that goes straight through a Ward.",
       "effects": [
         {
           "op": "TEMPER",
@@ -356,7 +356,7 @@
       "threshold": 6,
       "rarity": 1,
       "pool": false,
-      "text": "Three clean columns and it sings. One grain of silt and it does not.",
+      "text": "Three clean columns and it sings. One grain of Silt and it does not.",
       "effects": [
         {
           "op": "TALLY",
@@ -380,7 +380,7 @@
       "threshold": 5,
       "rarity": 1,
       "pool": true,
-      "text": "It tempers across three columns at once, and none of them may hide behind a ward.",
+      "text": "It tempers across three columns at once, and none of them may hide behind a Ward.",
       "effects": [
         {
           "op": "TEMPER",
@@ -441,7 +441,7 @@
       "threshold": 7,
       "rarity": 2,
       "pool": true,
-      "text": "Four mouths across four columns. A horizontal four feeds every one of them.",
+      "text": "Four catches across four columns. A horizontal four feeds every one of them.",
       "effects": [
         {
           "op": "TALLY",
@@ -505,7 +505,7 @@
       "threshold": 10,
       "rarity": 3,
       "pool": true,
-      "text": "It raises the window above it and lights every column it touches.",
+      "text": "It lifts the shelf above it and lights every column it touches.",
       "effects": [
         {
           "op": "WICK",
@@ -553,7 +553,7 @@
       "threshold": 0,
       "rarity": 1,
       "pool": true,
-      "text": "How you repair a broken circuit: a column that signs the wrong thing becomes a column that signs iron.",
+      "text": "How you repair a broken circuit: tiles that fall through come out as Iron.",
       "effects": [
         {
           "op": "CONVERT_TILE",
@@ -619,7 +619,7 @@
       "threshold": 0,
       "rarity": 2,
       "pool": true,
-      "text": "The only relic that rewards you for wasting motes. It turns the waste into a multiplier and asks for more.",
+      "text": "It rewards you for letting tiles slip past. It turns the leftovers into Fervour and asks for more.",
       "effects": [
         {
           "op": "CONVERT_TILE",
@@ -712,7 +712,7 @@
       "threshold": 4,
       "rarity": 1,
       "pool": false,
-      "text": "It grows sideways, gaining a mouth and a column with the same breath.",
+      "text": "It grows sideways, gaining a catch and a column with the same breath.",
       "effects": [
         {
           "op": "TEMPER",
@@ -750,7 +750,7 @@
       "threshold": 5,
       "rarity": 2,
       "pool": true,
-      "text": "It burrows toward the third band and toward the silt line, and it will reach one of them.",
+      "text": "It burrows toward the deep rows and toward the Silt line, and it will reach one of them.",
       "effects": [
         {
           "op": "TALLY",
@@ -944,7 +944,7 @@
       "threshold": 5,
       "rarity": 2,
       "pool": true,
-      "text": "Temper is a habit, and this one grows a new mouth to keep it.",
+      "text": "Temper is a habit, and this one grows a new catch to keep it.",
       "effects": [
         {
           "op": "TEMPER",
@@ -983,7 +983,7 @@
       "threshold": 6,
       "rarity": 2,
       "pool": false,
-      "text": "It grows a thorn each time it burns, and the thorns are where the fervour comes from.",
+      "text": "It grows a thorn each time it burns, and the thorns are where the Fervour comes from.",
       "effects": [
         {
           "op": "FERVOUR",
@@ -1140,7 +1140,7 @@
       "threshold": 6,
       "rarity": 1,
       "pool": true,
-      "text": "A three-turn arc the player authors entirely, and the last turn is the one that matters.",
+      "text": "It shrinks a little each turn, and its last turn is the one that matters.",
       "effects": [
         {
           "op": "FERVOUR",
@@ -1174,7 +1174,7 @@
       "threshold": 8,
       "rarity": 2,
       "pool": true,
-      "text": "Four rows of one column for four turns, and then the loudest single beat below the reliquary tier.",
+      "text": "Four rows of one column for four turns, and then one very loud last hit.",
       "effects": [
         {
           "op": "TALLY",
@@ -1213,7 +1213,7 @@
       "threshold": 4,
       "rarity": 0,
       "pool": false,
-      "text": "Every strike costs it a little of itself, and the temper it leaves behind is the point.",
+      "text": "Every strike costs it a little of itself, and the Temper it leaves behind is the point.",
       "effects": [
         {
           "op": "TEMPER",
@@ -1442,7 +1442,7 @@
       "threshold": 7,
       "rarity": 2,
       "pool": true,
-      "text": "It holds the window two rows higher, and it charges by how many columns it has already had to hold up.",
+      "text": "It holds the shelf two rows higher, and it hits harder for every column it has held up.",
       "effects": [
         {
           "op": "SILT",
@@ -1576,7 +1576,7 @@
       "threshold": 10,
       "rarity": 3,
       "pool": false,
-      "text": "The relic that turns a deliberately engineered eight-deep cascade into a turn-twelve detonation.",
+      "text": "Build a long cascade and this turns it into one very loud turn.",
       "effects": [
         {
           "op": "FERVOUR",
@@ -1636,7 +1636,7 @@
       "threshold": 5,
       "rarity": 1,
       "pool": false,
-      "text": "Wear is a record of your own mis-routing. This one reads it back as a multiplier.",
+      "text": "Every time it fires, it remembers. It reads that memory back as a multiplier.",
       "effects": [
         {
           "op": "FERVOUR",
@@ -1661,7 +1661,7 @@
       "threshold": 5,
       "rarity": 1,
       "pool": false,
-      "text": "Two mouths that take anything, because blood is universal and this thing is greedy.",
+      "text": "Two catches that take anything, because blood is universal and this thing is greedy.",
       "effects": [
         {
           "op": "FERVOUR",
@@ -1714,7 +1714,7 @@
       "threshold": 4,
       "rarity": 1,
       "pool": true,
-      "text": "Temper and fervour from the same mouth. It is not much of either and it is both.",
+      "text": "Temper and Fervour from the same catch. It is not much of either and it is both.",
       "effects": [
         {
           "op": "TEMPER",
@@ -1814,7 +1814,7 @@
       "threshold": 6,
       "rarity": 2,
       "pool": false,
-      "text": "It raises the window over its own columns and pays enormously for a shelf with nothing on the floor.",
+      "text": "It lifts the shelf over its own columns and pays enormously when nothing is buried.",
       "effects": [
         {
           "op": "SILT",
@@ -1871,7 +1871,7 @@
       "threshold": 4,
       "rarity": 0,
       "pool": true,
-      "text": "A deep mouth for a shallow job, which is exactly when a vertical three is worth it.",
+      "text": "A deep catch for a shallow job, which is exactly when a vertical three is worth it.",
       "effects": [
         {
           "op": "SILT",
@@ -1958,7 +1958,7 @@
       "threshold": 6,
       "rarity": 1,
       "pool": true,
-      "text": "One deep mouth that clears a whole column and remembers how many times it had to.",
+      "text": "One deep catch that clears a whole column and remembers how many times it had to.",
       "effects": [
         {
           "op": "SILT",
@@ -2021,7 +2021,7 @@
       "threshold": 3,
       "rarity": 0,
       "pool": false,
-      "text": "It gives you a wick back every other time, which over sixteen turns is a whole extra turn.",
+      "text": "It gives you a Candle turn back every other time it fires. Small, but it adds up.",
       "effects": [
         {
           "op": "WICK",
@@ -2081,7 +2081,7 @@
       "threshold": 10,
       "rarity": 3,
       "pool": true,
-      "text": "It raises its own column of the window and counts every column it has ever reached.",
+      "text": "It lifts its own column of the shelf and counts every column it has ever reached.",
       "effects": [
         {
           "op": "WICK",
@@ -2158,7 +2158,7 @@
       "threshold": 5,
       "rarity": 1,
       "pool": false,
-      "text": "Two mouths at depth. Buying the row was the decision; this is the receipt.",
+      "text": "Two catches at depth. Buying the row was the decision; this is the receipt.",
       "effects": [
         {
           "op": "TALLY",

@@ -1910,3 +1910,72 @@ button, input, select {
   }
   .onboarding-body p { font-size: 11.6px; }
 }
+
+/* HD-29 final polish pass */
+/* QA P3: keep the title logo at its natural 8:3 aspect on every viewport (max-height caps squashed it). */
+.title-logo,
+.title-card > .title-logo {
+  height: auto !important;
+  max-height: none !important;
+  object-fit: contain;
+  aspect-ratio: 8 / 3;
+}
+
+/* BB-A23: small rule shield beside the full rule title. */
+.rule-card-icon {
+  width: 32px !important;
+  height: 32px !important;
+  flex: 0 0 32px;
+  object-fit: contain;
+}
+.collection-card .offer-name,
+.offer-grid .offer-name:has(.rule-card-icon) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}
+
+/* BB-G25: sentence-case body font for onboarding prose; Cinzel stays on headings/pills. */
+.onboarding-body p,
+.onboarding-tiles,
+.onboarding-tiles span,
+.onboarding-glossary,
+.shop-onboard-banner,
+.shop-onboard-banner > div {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif !important;
+  font-variant: normal !important;
+  font-variant-caps: normal !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+.onboarding-glossary {
+  margin-top: 6px !important;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #e6d3a8;
+}
+.onboarding-foot {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.onboarding-foot .btn-sm:not(.btn-primary) {
+  margin-right: auto;
+}
+
+/* QA P3: compact mid-battle Options gear. */
+.btn-options-hud {
+  min-width: 28px;
+  padding-left: 6px !important;
+  padding-right: 6px !important;
+  line-height: 1;
+}
+@media (max-width: 520px) {
+  .hud-stats { flex-wrap: nowrap; gap: 3px; }
+  .hud-stats .btn-sm { padding: 3px 6px !important; }
+  .hud-stats .stat-chip { padding: 2px 5px; }
+}

@@ -85,6 +85,7 @@ export interface UiActions {
   setReducedMotion: (val: boolean) => void;
   nextBattleTourStep: () => void;
   skipBattleTour: () => void;
+  prevBattleTourStep: () => void;
   dismissShopTip: () => void;
   replayOnboarding: () => void;
 }
@@ -134,21 +135,58 @@ const TILE_TOOLTIPS: readonly string[] = [
   'Blood — builds Fervour to multiply all damage.',
 ];
 
-function TileBadge({ label, tile }: { label: string; tile: TileType }) {
+function TileBadge({ label, tile, tip }: { label: string; tile: TileType; tip?: string }) {
   return (
-    <span class="tile-badge" title={TILE_TOOLTIPS[tile] ?? ''}>
+    <span class="tile-badge" title={tip ? `${tip} ${TILE_TOOLTIPS[tile] ?? ''}` : (TILE_TOOLTIPS[tile] ?? '')}>
       <img class="tile-icon" src={tileIcon(tile)} alt="" draggable={false} />
       {label}: {TILE_NAMES[tile]}
     </span>
   );
 }
 
+/** BB-G24: plain-English keyword definitions shown as hover/tap tooltips. */
+const KEYWORD_TIPS = {
+  temper: 'Temper — bonus damage stored on a relic. Some relics deal damage based on their Temper.',
+  fervour: 'Fervour — your damage multiplier. Blood tiles and some relics raise it.',
+  silt: 'Silt — blocked tiles on your shelf that drown relics. Salt tiles clear Silt.',
+  spawns: 'Spawns — this relic adds more of this tile to its column when the board refills.',
+  charges: 'Charges from — this relic gains charge when this tile drops onto it.',
+  needs: 'Needs — how much charge this relic needs before it fires.',
+} as const;
+
+/** BB-G21: show sim log/preview strings with the plain-English glossary (sim text stays untouched). */
+export function plainLogText(text: string): string {
+  return text
+    .replace(/^TALLY (\d)/, 'Damage $1')
+    .replace(/\+(\d+) Iron Tally\b/g, '+$1 Damage (Pierces Ward)')
+    .replace(/\+(\d+) Tally\b/g, '+$1 Damage')
+    // Only resource phrases — never relic names like "Ossuary Wick".
+    .replace(/([+-]?\d+) wicks?\b/g, (_m, n) => `${n} Candle turn${n === '1' || n === '-1' || n === '+1' ? '' : 's'}`)
+    .replace(/\bwick\(s\)/g, 'Candle turn(s)')
+    .replace(/\b0 wick cost\b/g, '0 Candle turn cost')
+    .replace(/\(wick cap\)/g, '(Candle turn cap)')
+    .replace(/\bFinal Wick!/g, 'Last Candle turn!')
+    .replace(/-(\d+) Wick\b/g, '-$1 Candle turn');
+}
+
+/** QA P3: the checkpoint reward is paid when you enter the shop, so preview it on the summary. */
+function summaryTithe(run: RunController, enc: Encounter): { total: number; earned: number } {
+  if (!enc.won || run.runOver) return { total: run.tithe, earned: 0 };
+  if (run.mode !== 'endless' && run.checkpointIndex >= SIM.CHECKPOINTS - 1) return { total: run.tithe, earned: 0 };
+  const cp = Math.min(run.checkpointIndex, SIM.TITHE_AFTER_CHECKPOINT.length - 1);
+  const base = SIM.TITHE_AFTER_CHECKPOINT[cp]!;
+  const overkill = Math.min(SIM.OVERKILL_TITHE_CAP, enc.wicks * SIM.OVERKILL_TITHE_PER_WICK);
+  const ghost = enc.ghost ? SIM.GHOST_CLEAR_TITHE : 0;
+  const earned = base + overkill + ghost;
+  return { total: run.tithe + earned, earned };
+}
+
 function RelicBadges({ def }: { def: RelicDef }) {
   return (
     <div class="relic-badges">
-      {def.sign !== -1 && <TileBadge label="Sign" tile={def.sign} />}
-      {def.thirst.map((t) => <TileBadge key={t} label="Thirst" tile={t} />)}
-      {def.threshold > 0 && <span class="tile-badge">Thresh: {def.threshold}</span>}
+      {def.sign !== -1 && <TileBadge label="Spawns" tile={def.sign} tip={KEYWORD_TIPS.spawns} />}
+      {def.thirst.map((t) => <TileBadge key={t} label="Charges from" tile={t} tip={KEYWORD_TIPS.charges} />)}
+      {def.threshold > 0 && <span class="tile-badge" title={KEYWORD_TIPS.needs}>Needs: {def.threshold}</span>}
     </div>
   );
 }
@@ -273,7 +311,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
         <div class="title-overlay" data-testid="title-screen">
           <div class="title-card">
             <img class="title-logo" src={`${ART}/ui/logo_bezel_bone_3d.webp`} alt="Bezel & Bone: The Reliquary Engine" draggable={false} />
-            <div class="title-eyebrow">CampAIgn 3D · Reliquary Edition</div>
+            <div class="title-eyebrow">3D Reliquary Edition</div>
             <h1 class="title-h1 sr-only">BEZEL &amp; BONE</h1>
             <p class="title-sub">Match tiles to charge 3D relics, chain combos, and shatter enemies before your candle burns out.</p>
 
@@ -323,7 +361,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
             <label
               class="toggle-row pointer-auto"
-              title="Shipped 2D Parity matches the original 2D ruleset. Expanded Rules adds Wax 4/5-match wick refunds, 10 extra socketed relics, and cascade/memory triggers."
+              title="Classic Rules is the standard ruleset. Expanded Rules lets matches of 4 or 5 Wax tiles give back Candle turns, adds 10 extra relic sockets, and adds extra combo triggers."
             >
               <div>
                 <div>
@@ -425,10 +463,11 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   </span>
                   Candle {enc.wicks}/{enc.wicksMax}
                 </span>
-                <span class="stat-chip">Fervour ×{enc.fervour.toFixed(2)}</span>
+                <span class="stat-chip" title={KEYWORD_TIPS.fervour}>Fervour ×{enc.fervour.toFixed(2)}</span>
                 <button class="btn btn-sm" onClick={actions.toggleGuide} title="How to Play / Circuit Guide">?</button>
                 <button class="btn btn-sm" onClick={actions.resetCamera} title="Reset 3D Camera">Cam</button>
                 <button class="btn btn-sm" onClick={actions.openTitle}>Title</button>
+                <button class="btn btn-sm btn-options-hud" data-testid="btn-battle-options" onClick={actions.toggleOptions} title="Options & Audio" aria-label="Options & Audio">⚙</button>
               </div>
             </div>
 
@@ -442,7 +481,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                     : 'No relic match (falls to bottom)'}
                 </span>
                 {preview.warnings.length > 0 && (
-                  <span class="preview-warn">{preview.warnings.join(' · ')}</span>
+                  <span class="preview-warn">{preview.warnings.map(plainLogText).join(' · ')}</span>
                 )}
                 <button class="btn btn-primary btn-sm nowrap" onClick={actions.confirmPreviewSwap}>
                   Make Swap
@@ -465,14 +504,14 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <button class="btn btn-sm btn-close-sq" onClick={() => actions.selectRelic(null)} aria-label="Close Inspector">✕</button>
               </div>
               <div class="inspector-meta">
-                {selectedRelic.def.sign !== -1 && <TileBadge label="Sign" tile={selectedRelic.def.sign} />}
-                {selectedRelic.def.thirst.map((t) => <TileBadge key={t} label="Thirst" tile={t} />)}
+                {selectedRelic.def.sign !== -1 && <TileBadge label="Spawns" tile={selectedRelic.def.sign} tip={KEYWORD_TIPS.spawns} />}
+                {selectedRelic.def.thirst.map((t) => <TileBadge key={t} label="Charges from" tile={t} tip={KEYWORD_TIPS.charges} />)}
               </div>
               {selectedRelic.thresholdLive > 0 && (
                 <div>
                   <div style={{ fontSize: '11px', fontFamily: 'system-ui, sans-serif', marginBottom: '3px', display: 'flex', justifyContent: 'space-between' }}>
                     <span>Charge {selectedRelic.charge} / {selectedRelic.thresholdLive}</span>
-                    {selectedRelic.temper > 0 && <span>Temper +{selectedRelic.temper}</span>}
+                    {selectedRelic.temper > 0 && <span title={KEYWORD_TIPS.temper}>Temper +{selectedRelic.temper}</span>}
                   </div>
                   <div class="charge-track">
                     <div
@@ -489,10 +528,10 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
           {state.showLog && (
             <div class="log-drawer">
-              <div style={{ fontWeight: 700, marginBottom: '4px', color: 'var(--gold)' }}>Why Log (Turn {enc.turn})</div>
+              <div style={{ fontWeight: 700, marginBottom: '4px', color: 'var(--gold)' }}>Turn Log (Turn {enc.turn})</div>
               {enc.log.slice(-18).reverse().map((entry, idx) => (
                 <div key={idx} class={`log-line ${entry.kind}`}>
-                  [T{entry.turn}] {entry.text}
+                  [T{entry.turn}] {plainLogText(entry.text)}
                 </div>
               ))}
             </div>
@@ -528,13 +567,13 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               {state.battleTourStep === 1 && (
                 <div class="onboarding-body">
                   <strong>Match Tiles to Fuel Your Relics</strong>
-                  <p>Every tile material does something different:</p>
+                  <p>Every tile material does something different. <span title={KEYWORD_TIPS.silt}><strong>Silt</strong></span> is blocked tiles on your shelf that drown relics.</p>
                   <div class="onboarding-tiles">
                     <span title={TILE_TOOLTIPS[0]}><img class="tile-icon" src={tileIcon(0)} alt="" /> <strong>Bone</strong>: Damage</span>
-                    <span title={TILE_TOOLTIPS[1]}><img class="tile-icon" src={tileIcon(1)} alt="" /> <strong>Salt</strong>: Clears Silt</span>
+                    <span title={`${TILE_TOOLTIPS[1]} ${KEYWORD_TIPS.silt}`}><img class="tile-icon" src={tileIcon(1)} alt="" /> <strong>Salt</strong>: Clears Silt</span>
                     <span title={TILE_TOOLTIPS[2]}><img class="tile-icon" src={tileIcon(2)} alt="" /> <strong>Wax</strong>: Candle turns</span>
                     <span title={TILE_TOOLTIPS[3]}><img class="tile-icon" src={tileIcon(3)} alt="" /> <strong>Iron</strong>: Pierces Ward</span>
-                    <span title={TILE_TOOLTIPS[4]}><img class="tile-icon" src={tileIcon(4)} alt="" /> <strong>Blood</strong>: Damage ×</span>
+                    <span title={TILE_TOOLTIPS[4]}><img class="tile-icon" src={tileIcon(4)} alt="" /> <strong>Blood</strong>: Builds Fervour (× damage)</span>
                   </div>
                 </div>
               )}
@@ -542,9 +581,13 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <div class="onboarding-body">
                   <strong>Relics Fire Automatically</strong>
                   <p>Cleared tiles drop straight down into the relics below. Fill a relic&apos;s charge bar and it fires automatically—blasting the enemy, breaking Ward, or restoring Candle turns. Deeper rows (<strong>S3 = ×2</strong>) hit harder!</p>
+                  <p class="onboarding-glossary"><span title={KEYWORD_TIPS.temper}><strong>Temper</strong></span>: bonus damage on a relic · <span title={KEYWORD_TIPS.fervour}><strong>Fervour</strong></span>: damage multiplier · <span title={KEYWORD_TIPS.silt}><strong>Silt</strong></span>: blocked tiles cleared by Salt</p>
                 </div>
               )}
               <div class="onboarding-foot">
+                {state.battleTourStep > 0 && (
+                  <button class="btn btn-sm" data-testid="btn-onboarding-back" onClick={actions.prevBattleTourStep}>← Back</button>
+                )}
                 <button class="btn btn-primary btn-sm" data-testid="btn-onboarding-next" onClick={actions.nextBattleTourStep}>
                   {state.battleTourStep >= 2 ? 'Start Fighting →' : 'Next →'}
                 </button>
@@ -652,7 +695,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                         <button class="btn btn-sm" onClick={() => setShopPick(null)}>Cancel</button>
                       </>
                     ) : (
-                      <span class="shelf-hint">Tap a relic/reagent on the grid to move, rotate, or sell · Tap an offer below to place</span>
+                      <span class="shelf-hint">Select a relic on the grid to move, rotate, or sell · Pick an offer to place</span>
                     )}
                   </div>
                 </div>
@@ -713,8 +756,8 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                               {rel && (
                                 <div class="cell-relic">
                                   <div class="cell-pips">
-                                    {signColor && <span class="pip-dot" style={{ background: signColor }} title="Sign" />}
-                                    {thirstColor && <span class="pip-dot pip-thirst" style={{ background: thirstColor }} title="Thirst" />}
+                                    {signColor && <span class="pip-dot" style={{ background: signColor }} title={KEYWORD_TIPS.spawns} />}
+                                    {thirstColor && <span class="pip-dot pip-thirst" style={{ background: thirstColor }} title={KEYWORD_TIPS.charges} />}
                                   </div>
                                   {isOrigin && <span class="cell-name">{shelfShortLabel(rel.def.name)}</span>}
                                   {isOpenSocket && <span class="socket-glyph" title="Open Reagent Socket">◎</span>}
@@ -923,7 +966,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                         <img class="collection-portrait" src={enemyPortrait(e.id)!} alt={e.name} draggable={false} />
                       )}
                       <div class="offer-name">{e.name}</div>
-                      <div class="vellum-meta">CP {e.checkpoint + 1} · {e.hp} HP · {e.wicks} Wicks</div>
+                      <div class="vellum-meta">CP {e.checkpoint + 1} · {e.hp} HP · {e.wicks} Candle turns</div>
                       <div class="offer-desc">{e.ghostSlot ? 'Ghost Fight · Shade steals overflow in its columns.' : (RULE_BY_ENUM.get(e.rule)?.text ?? 'Reliquary Guardian encounter.')}</div>
                     </div>
                   ))}
@@ -978,7 +1021,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <div class="summary-snuffed" aria-hidden="true">🕯</div>
               )}
               <div class={`summary-seal ${enc.won ? 'victory' : 'defeat'}`}>
-                {enc.won ? 'CHECKPOINT CLEARED' : 'WICK EXTINGUISHED'}
+                {enc.won ? 'CHECKPOINT CLEARED' : 'CANDLE BURNED OUT'}
               </div>
             </div>
             <h2 class="summary-heading">
@@ -995,7 +1038,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <strong>{run.checkpointIndex + 1}{run.mode !== 'endless' ? '/10' : ''}</strong>
               </div>
               <div class="summary-stat">
-                <span>Wicks Left</span>
+                <span>Candle Left</span>
                 <strong>{enc.wicks}/{enc.wicksMax}</strong>
               </div>
               <div class="summary-stat">
@@ -1004,7 +1047,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               </div>
               <div class="summary-stat">
                 <span>Tithe</span>
-                <strong>{run.tithe}T</strong>
+                <strong data-testid="summary-tithe">{summaryTithe(run, enc).total}T{summaryTithe(run, enc).earned > 0 ? ` (+${summaryTithe(run, enc).earned})` : ''}</strong>
               </div>
             </div>
             <div class="summary-actions">
@@ -1036,11 +1079,11 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               </div>
               <div class="guide-step">
                 <strong>2. Charge &amp; Fire Relics</strong>
-                <p>Each relic spawns more of its <strong>Sign</strong> tile in its column, and charges when its <strong>Thirst</strong> tile drops onto it. When full, it fires automatically—dealing damage, breaking Ward, or adding Candle turns!</p>
+                <p>Each relic <strong title={KEYWORD_TIPS.spawns}>Spawns</strong> more of one tile in its column, and <strong title={KEYWORD_TIPS.charges}>Charges from</strong> its matching tile when that tile drops onto it. The <strong title={KEYWORD_TIPS.needs}>Needs</strong> number is how much charge it takes to fire. When full, it fires automatically—dealing damage, breaking Ward, or adding Candle turns!</p>
               </div>
               <div class="guide-step">
                 <strong>3. Deeper Rows, Silt &amp; Ward</strong>
-                <p>Deeper rows multiply charge (S1–S2 <strong>×1</strong>, S3–S4 <strong>×2</strong>, S5–S6 <strong>×3</strong>). Unclaimed shards build Sediment → Silt (which drowns relics); <strong>Salt</strong> scours Silt. <strong>Iron</strong> Tally pierces Ward shutters.</p>
+                <p>Deeper rows multiply charge (S1–S2 <strong>×1</strong>, S3–S4 <strong>×2</strong>, S5–S6 <strong>×3</strong>). Unclaimed shards build Sediment → Silt (which drowns relics); <strong>Salt</strong> scours Silt. <strong>Iron</strong> damage pierces Ward shutters. <span title={KEYWORD_TIPS.temper}><strong>Temper</strong></span> is bonus damage stored on a relic, and <span title={KEYWORD_TIPS.fervour}><strong>Fervour</strong></span> multiplies all your damage.</p>
               </div>
               <div class="guide-step">
                 <strong>4. Reagents (Socketed / Bridging / Bedded)</strong>

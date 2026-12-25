@@ -275,6 +275,12 @@ async function boot(): Promise<void> {
       }
       sync();
     },
+    prevBattleTourStep() {
+      audio.playCue('ui_back');
+      if (battleTourStep === null || battleTourStep <= 0) return;
+      battleTourStep -= 1;
+      sync();
+    },
     skipBattleTour() {
       audio.playCue('ui_back');
       battleTourStep = null;

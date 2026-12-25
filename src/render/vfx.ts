@@ -110,11 +110,12 @@ export class ReliquaryVfx {
     this.group.add(this.particleMesh);
 
     // 2. Expanding luminous brass shockwave rings
-    const rGeo = new THREE.RingGeometry(0.36, 0.50, 24);
+    // BB-A22: narrow band so tiles and shelf relic art stay legible through the ring.
+    const rGeo = new THREE.RingGeometry(0.43, 0.50, 28);
     const rMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.52, // BB-A22: peak ring opacity ~0.48–0.55 (was 0.85)
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -154,6 +155,15 @@ export class ReliquaryVfx {
     this.glintMesh.frustumCulled = false;
     this.glintMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.group.add(this.glintMesh);
+
+    // QA P2 / BB-A22: pre-allocate instanceColor BEFORE the first render so Three.js
+    // compiles these materials with USE_INSTANCING_COLOR. Otherwise later setColorAt()
+    // calls are ignored and every particle, ring, bolt, and glint renders flat white.
+    const white = new THREE.Color(0xffffff);
+    for (const mesh of [this.particleMesh, this.ringMesh, this.trailMesh, this.glintMesh]) {
+      for (let i = 0; i < mesh.instanceMatrix.count; i++) mesh.setColorAt(i, white);
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
 
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.particles.push(this.blankParticle());
