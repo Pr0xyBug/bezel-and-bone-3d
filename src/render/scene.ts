@@ -7,7 +7,8 @@ import type { Encounter, TurnOutcome } from '../sim/encounter';
 import type { FallPreview } from '../sim/preview';
 import { relicMaws, type RelicInstance } from '../sim/shelf';
 import { ModelLibrary } from './assets';
-import { ReliquaryArt, relicTagTint, type ArtHost } from './art';
+import { ReliquaryArt, relicTagTint, type ArtHost, type TileAnimOffset } from './art';
+import { ReliquaryVfx, VFX_COLORS } from './vfx';
 
 // HomeAI Artist convention: 1.0 unit = 1 cell. Cabinet root sits at y = 1.20 on the workbench tabletop.
 // Board row r centre: y = 8.40 + r. Shelf row r (S1 = row 0, top) centre: y = 6.90 - r. Columns: x = col - 3.
@@ -64,12 +65,38 @@ interface FallingShard {
   duration: number;
 }
 
+export interface FloatingCalloutEvent {
+  id: number;
+  kind: 'combo' | 'damage' | 'ward' | 'wick' | 'tithe';
+  text: string;
+  subtext?: string;
+  tier: number; // 1..6 for escalating gold/amber intensity
+  xPct: number; // clamped viewport %
+  yPct: number;
+}
+
+interface TileAnimState {
+  kind: 'swap' | 'invalid' | 'drop' | 'swell';
+  fromDx: number;
+  fromDy: number;
+  t: number;
+  dur: number;
+  delay: number;
+  landedGlint: boolean;
+}
+
+interface ScheduledBeat {
+  delay: number;
+  run: () => void;
+}
+
 export interface SceneCallbacks {
   onSelectBoardTile: (col: number, row: number) => void;
   onHoverBoardTile: (col: number, row: number) => void;
   onCommitSwap: (swap: SwapMove) => void;
   onSelectRelic: (uid: number | null) => void;
   onClickShelfCell: (col: number, row: number) => void;
+  onFloatingCallout?: (ev: FloatingCalloutEvent) => void;
 }
 
 export class ReliquaryScene {
@@ -128,6 +155,15 @@ export class ReliquaryScene {
   private candleGroup = new THREE.Group();
   private alcoveGroup = new THREE.Group();
   private benchFallback: THREE.Object3D | null = null;
+  private vfx = new ReliquaryVfx();
+  private tileAnims = new Map<string, TileAnimState>();
+  private scheduledBeats: ScheduledBeat[] = [];
+  private shakeAmp = 0;
+  private shakeTime = 0;
+  private hitstopRem = 0;
+  private reducedMotion = false;
+  private calloutSeq = 1;
+  private tmpAnim: TileAnimOffset = { dx: 0, dy: 0, dz: 0, sx: 1, sy: 1, sz: 1, rx: 0, ry: 0, rz: 0 };
 
   private constructor(app: App, callbacks: SceneCallbacks) {
     this.app = app;
@@ -138,6 +174,10 @@ export class ReliquaryScene {
     this.buildCandle();
     this.buildEnemyAlcove();
     this.buildPickPlanes();
+    this.rootGroup.add(this.vfx.group);
+    try {
+      this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+    } catch { /* ignore */ }
     this.bindInput();
     this.updateCameraLayout();
     this.app.onFrame = ({ dt }) => this.tick(dt);
@@ -623,12 +663,18 @@ export class ReliquaryScene {
     }
 
     const r = dist;
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeAmp > 0.001 && !this.reducedMotion) {
+      shakeX = Math.sin(this.shakeTime * 58) * this.shakeAmp;
+      shakeY = Math.cos(this.shakeTime * 71) * this.shakeAmp * 0.72;
+    }
     cam.position.set(
-      Math.sin(this.orbitYaw) * r,
-      centerY + Math.sin(this.orbitPitch) * r * 0.45,
+      Math.sin(this.orbitYaw) * r + shakeX,
+      centerY + Math.sin(this.orbitPitch) * r * 0.45 + shakeY,
       Math.cos(this.orbitYaw) * r,
     );
-    cam.lookAt(0, centerY, 0);
+    cam.lookAt(shakeX * 0.35, centerY + shakeY * 0.35, 0);
   }
 
   syncState(
@@ -657,7 +703,418 @@ export class ReliquaryScene {
     this.updateCameraLayout();
   }
 
-  spawnTurnShards(outcome: TurnOutcome): void {
+  setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+    if (reduced) {
+      this.shakeAmp = 0;
+      this.hitstopRem = 0;
+    }
+  }
+
+  getReducedMotion(): boolean {
+    return this.reducedMotion;
+  }
+
+  private projectScreen(worldPos: THREE.Vector3): { xPct: number; yPct: number } {
+    const v = worldPos.clone().project(this.app.camera);
+    const rawX = (v.x * 0.5 + 0.5) * 100;
+    const rawY = (-v.y * 0.5 + 0.5) * 100;
+    // Clamp safely away from top HUD, bottom HUD, and edges
+    return {
+      xPct: Math.max(18, Math.min(82, rawX)),
+      yPct: Math.max(16, Math.min(76, rawY)),
+    };
+  }
+
+  private emitCallout(
+    kind: FloatingCalloutEvent['kind'],
+    text: string,
+    worldPos: THREE.Vector3,
+    tier = 1,
+    subtext?: string,
+  ): void {
+    if (!this.callbacks.onFloatingCallout) return;
+    const { xPct, yPct } = this.projectScreen(worldPos);
+    this.callbacks.onFloatingCallout({
+      id: this.calloutSeq++,
+      kind,
+      text,
+      subtext,
+      tier,
+      xPct,
+      yPct,
+    });
+  }
+
+  private addShake(amp: number): void {
+    if (this.reducedMotion) return;
+    this.shakeAmp = Math.min(0.32, Math.max(this.shakeAmp, amp));
+  }
+
+  private addHitstop(sec: number): void {
+    if (this.reducedMotion) return;
+    this.hitstopRem = Math.max(this.hitstopRem, Math.min(0.045, sec));
+  }
+
+  /** Snappy elastic recoil (~160ms) when an invalid swap is attempted. Never locks input. */
+  playInvalidSwap(swap: SwapMove): void {
+    const dx = (swap.x2 - swap.x1) * CELL;
+    const dy = (swap.y2 - swap.y1) * CELL;
+    this.tileAnims.set(`${swap.x1},${swap.y1}`, {
+      kind: 'invalid', fromDx: dx, fromDy: dy, t: 0, dur: 0.16, delay: 0, landedGlint: false,
+    });
+    this.tileAnims.set(`${swap.x2},${swap.y2}`, {
+      kind: 'invalid', fromDx: -dx, fromDy: -dy, t: 0, dur: 0.16, delay: 0, landedGlint: false,
+    });
+    this.addShake(0.04);
+  }
+
+  /** Full Candy Crush-inspired turn juice sequence: swap arc, anticipation swell/flash, bursts, shockwaves, gravity drops, relic arcs & bolts, statue hit-react & victory flourishes. */
+  playTurnJuice(
+    swap: SwapMove,
+    outcome: TurnOutcome,
+    opts: {
+      wickDelta: number;
+      wardChanged: boolean;
+      piercedWard: boolean;
+      titheGain?: number;
+      relicRow: (uid: number) => number;
+    },
+  ): void {
+    // 1. Snappy curved-arc swap (~120ms) on the two swapped cells
+    const sdx = (swap.x2 - swap.x1) * CELL;
+    const sdy = (swap.y2 - swap.y1) * CELL;
+    this.tileAnims.set(`${swap.x1},${swap.y1}`, {
+      kind: 'swap', fromDx: sdx, fromDy: sdy, t: 0, dur: 0.12, delay: 0, landedGlint: false,
+    });
+    this.tileAnims.set(`${swap.x2},${swap.y2}`, {
+      kind: 'swap', fromDx: -sdx, fromDy: -sdy, t: 0, dur: 0.12, delay: 0, landedGlint: false,
+    });
+
+    const clearedSteps = outcome.steps.filter((s) => s.cleared.length > 0);
+    const affectedCols = new Set<number>();
+
+    // 2. Per-cascade-step anticipation flash (~55ms) -> material burst + brass shockwave + shake + hitstop + combo callouts
+    clearedSteps.forEach((step, idx) => {
+      const baseDelay = idx * 0.125;
+      const matchSize = step.cleared.length;
+      const cascadeNum = idx + 1;
+
+      // Compute centroid & dominant tile
+      let cx = 0;
+      let cy = 0;
+      const counts = [0, 0, 0, 0, 0];
+      for (const c of step.cleared) {
+        cx += colToX(c.x);
+        cy += boardRowToY(c.y);
+        affectedCols.add(c.x);
+        if (c.tile >= 0 && c.tile < 5) counts[c.tile]!++;
+      }
+      cx /= Math.max(1, matchSize);
+      cy /= Math.max(1, matchSize);
+      let domTile: TileType = 0;
+      for (let t = 1; t < 5; t++) if (counts[t]! > counts[domTile]!) domTile = t as TileType;
+
+      // Brief anticipation swell & warm bright flash (~55ms before pop)
+      this.scheduledBeats.push({
+        delay: baseDelay,
+        run: () => {
+          for (const c of step.cleared) {
+            const x = colToX(c.x);
+            const y = boardRowToY(c.y);
+            this.vfx.spawnGlint(x, y, 0.56, VFX_COLORS.tilePrimary(c.tile), 0.11, 0.5, 1.35);
+          }
+        },
+      });
+
+      // Pop beat: material-matched burst particles + brass shockwave ring + shake + hitstop + candle flare + combo callout
+      this.scheduledBeats.push({
+        delay: baseDelay + 0.055,
+        run: () => {
+          const power = matchSize >= 5 ? 1.35 : matchSize === 4 ? 1.15 : 0.95;
+          const perCell = matchSize >= 5 ? 7 : 5;
+          for (const c of step.cleared.slice(0, 14)) {
+            this.vfx.spawnTileBurst(colToX(c.x), boardRowToY(c.y), c.tile, perCell, power);
+          }
+          const ringScale = matchSize >= 5 ? 3.2 : matchSize === 4 ? 2.6 : 2.1;
+          this.vfx.spawnShockwave(cx, cy, 0.58, VFX_COLORS.BRASS_GOLD, ringScale, 0.36);
+
+          // Match-scaled camera micro-shake
+          const shake = matchSize >= 5 ? 0.21 : matchSize === 4 ? 0.13 : 0.055;
+          this.addShake(shake + Math.min(0.08, idx * 0.025));
+
+          // Micro hitstop (25-42ms) on 4+/5+ matches or high cascades
+          if (matchSize >= 5 || cascadeNum >= 4) this.addHitstop(0.042);
+          else if (matchSize === 4 || cascadeNum === 3) this.addHitstop(0.028);
+
+          // Candlelight flare + embers on big chains
+          if (cascadeNum >= 2 || matchSize >= 4) {
+            this.art?.triggerCandleFlare(cascadeNum >= 3 || matchSize >= 5 ? 1.45 : 0.85);
+            const cp = this.art?.getCandlePos() ?? new THREE.Vector3(-6.0, 5.6, 1.8);
+            this.vfx.spawnImpactSparks(cp.x, cp.y, cp.z, 7, 'candle');
+          }
+
+          // Floating combo callouts over upper-center board
+          const calloutPos = new THREE.Vector3(cx * 0.45, Math.min(14.5, cy + 1.1), 0.6);
+          if (cascadeNum >= 6) {
+            this.emitCallout('combo', `CASCADE ×${cascadeNum}`, calloutPos, 6, 'RELIQUARY SURGE!');
+          } else if (cascadeNum === 5) {
+            this.emitCallout('combo', 'CASCADE ×5', calloutPos, 5, 'SANCTIFIED!');
+          } else if (cascadeNum === 4) {
+            this.emitCallout('combo', 'CASCADE ×4', calloutPos, 4, 'DEVOTIONAL!');
+          } else if (cascadeNum === 3) {
+            this.emitCallout('combo', 'CASCADE ×3', calloutPos, 3);
+          } else if (cascadeNum === 2) {
+            this.emitCallout('combo', 'CASCADE ×2', calloutPos, 2);
+          } else if (matchSize >= 5) {
+            this.emitCallout('combo', `${matchSize}-MATCH!`, calloutPos, 4, 'SURGE!');
+          } else if (matchSize === 4) {
+            this.emitCallout('combo', '4-MATCH!', calloutPos, 2);
+          }
+        },
+      });
+    });
+
+    // 3. Gravity-accelerated tile drop + overshoot settle bounce in affected columns
+    const dropDelay = Math.max(0.08, clearedSteps.length * 0.11);
+    if (this.currentEnc && affectedCols.size > 0) {
+      for (const c of affectedCols) {
+        const h = this.currentEnc.board.columnHeight(c);
+        for (let r = 0; r < h; r++) {
+          const dropDist = 1.15 + Math.min(2.6, (h - r) * 0.24);
+          this.tileAnims.set(`${c},${r}`, {
+            kind: 'drop',
+            fromDx: 0,
+            fromDy: dropDist,
+            t: 0,
+            dur: 0.28 + r * 0.018,
+            delay: dropDelay + r * 0.016,
+            landedGlint: false,
+          });
+        }
+      }
+    }
+
+    // 4. Glowing charge mote arcs flying from cleared cells -> charging 3D relics (triggering relic hop + emissive pulse)
+    const chargeBase = Math.max(0.14, clearedSteps.length * 0.12);
+    const seenChargeRelics = new Set<number>();
+    let arcIdx = 0;
+    for (const ev of outcome.moteEvents.slice(0, 14)) {
+      if (ev.outcome === 'drunk' && ev.targetRelicUid !== undefined) {
+        const uid = ev.targetRelicUid;
+        const from = { x: colToX(ev.col), y: boardRowToY(0) + 0.3, z: 0.55 };
+        const relicPos = this.art?.getRelicWorldPos(uid) ?? new THREE.Vector3(colToX(ev.col), shelfRowToY(ev.row ?? 0), 0.55);
+        const isFirst = !seenChargeRelics.has(uid);
+        seenChargeRelics.add(uid);
+        this.vfx.spawnEnergyBolt(from, relicPos, {
+          color: VFX_COLORS.tilePrimary(ev.tile),
+          dur: 0.26,
+          delay: chargeBase + arcIdx * 0.035,
+          arcLift: 0.65,
+          scale: 0.95,
+          onArrive: () => {
+            this.art?.triggerRelicPulse(uid, false);
+            if (isFirst) this.vfx.spawnShockwave(relicPos.x, relicPos.y, relicPos.z + 0.12, VFX_COLORS.tilePrimary(ev.tile), 1.35, 0.26);
+          },
+        });
+        arcIdx++;
+      }
+    }
+
+    // 5. Discharging 3D relics -> luminous energy bolts to Enemy Statue / Ward / Candle + floating impact numbers
+    const dischargeBase = chargeBase + Math.min(8, arcIdx) * 0.035 + 0.16;
+    const statuePos = this.art?.getEnemyStatuePos() ?? new THREE.Vector3(6.45, 5.8, 1.0);
+    const candlePos = this.art?.getCandlePos() ?? new THREE.Vector3(-6.0, 5.6, 1.8);
+
+    outcome.dischargedRelicUids.slice(0, 5).forEach((uid, i) => {
+      const delay = dischargeBase + i * 0.085;
+      const relicPos = this.art?.getRelicWorldPos(uid) ?? new THREE.Vector3(0, shelfRowToY(opts.relicRow(uid)), 0.6);
+      this.scheduledBeats.push({
+        delay,
+        run: () => {
+          this.art?.triggerRelicPulse(uid, true);
+          this.vfx.spawnShockwave(relicPos.x, relicPos.y, relicPos.z + 0.15, VFX_COLORS.BRASS_GOLD, 1.9, 0.34);
+          this.vfx.spawnEnergyBolt(relicPos, statuePos, {
+            color: VFX_COLORS.BRASS_GOLD,
+            dur: 0.30,
+            arcLift: 1.5,
+            scale: 1.45,
+            onArrive: () => {
+              this.vfx.spawnImpactSparks(statuePos.x, statuePos.y, statuePos.z, 10, 'statue');
+              this.vfx.spawnShockwave(statuePos.x, statuePos.y, statuePos.z + 0.1, VFX_COLORS.WARM_EMBER, 2.2, 0.32);
+            },
+          });
+        },
+      });
+    });
+
+    // Wick gain bolt to Candle
+    if (opts.wickDelta > 0) {
+      const srcPos = outcome.dischargedRelicUids[0] !== undefined
+        ? (this.art?.getRelicWorldPos(outcome.dischargedRelicUids[0]) ?? new THREE.Vector3(0, shelfRowToY(1), 0.6))
+        : new THREE.Vector3(0, boardRowToY(2), 0.6);
+      this.scheduledBeats.push({
+        delay: dischargeBase + 0.06,
+        run: () => {
+          this.vfx.spawnEnergyBolt(srcPos, candlePos, {
+            color: VFX_COLORS.WARM_EMBER,
+            dur: 0.32,
+            arcLift: 1.2,
+            scale: 1.2,
+            onArrive: () => {
+              this.art?.triggerCandleFlare(1.5);
+              this.vfx.spawnImpactSparks(candlePos.x, candlePos.y, candlePos.z, 10, 'candle');
+              this.emitCallout('wick', `+${opts.wickDelta} CANDLE`, candlePos, 3);
+            },
+          });
+        },
+      });
+    }
+
+    // 6. Enemy statue hit-react & stagger + Ward break/pierce + floating damage number
+    const impactDelay = dischargeBase + Math.min(4, outcome.dischargedRelicUids.length) * 0.08 + 0.24;
+    if (outcome.damageDealt > 0) {
+      this.scheduledBeats.push({
+        delay: impactDelay,
+        run: () => {
+          const intensity = outcome.damageDealt >= 25 ? 1.45 : outcome.damageDealt >= 12 ? 1.1 : 0.8;
+          this.art?.triggerStatueHit(intensity);
+          this.addShake(outcome.damageDealt >= 25 ? 0.20 : 0.11);
+          this.vfx.spawnImpactSparks(statuePos.x, statuePos.y, statuePos.z, 16, 'statue');
+          this.emitCallout(
+            'damage',
+            `-${outcome.damageDealt}`,
+            new THREE.Vector3(statuePos.x - 0.8, statuePos.y + 0.8, statuePos.z),
+            outcome.damageDealt >= 25 ? 5 : outcome.damageDealt >= 12 ? 3 : 2,
+            opts.piercedWard ? 'PIERCED WARD!' : undefined,
+          );
+        },
+      });
+    }
+
+    if (opts.wardChanged || opts.piercedWard) {
+      const wardCol = this.currentEnc?.enemy.ward[0] ?? 3;
+      const wardPos = new THREE.Vector3(colToX(wardCol), boardRowToY(0) + 0.4, 0.65);
+      this.scheduledBeats.push({
+        delay: impactDelay - 0.05,
+        run: () => {
+          this.art?.triggerWardShatter(wardCol);
+          this.vfx.spawnImpactSparks(wardPos.x, wardPos.y, wardPos.z, 14, 'ward');
+          this.vfx.spawnShockwave(wardPos.x, wardPos.y, wardPos.z, VFX_COLORS.WARD_SPARK, 2.0, 0.32);
+          if (opts.wardChanged) {
+            this.emitCallout('ward', 'WARD SHIFT!', wardPos, 3);
+          }
+        },
+      });
+    }
+
+    // 7. Celebratory Checkpoint Clear / Victory golden crumble + gold-leaf embers + Tithe coin-arc
+    if (outcome.won) {
+      this.scheduledBeats.push({
+        delay: impactDelay + 0.18,
+        run: () => {
+          this.playCelebrationFlourish(opts.titheGain ?? 0);
+        },
+      });
+    }
+  }
+
+  /** Celebratory golden crumble, rising gold-leaf embers, and Tithe coin-arc on Checkpoint Clear / Victory. */
+  playCelebrationFlourish(titheGain = 0): void {
+    const statuePos = this.art?.getEnemyStatuePos() ?? new THREE.Vector3(6.45, 5.8, 1.0);
+    this.art?.triggerStatueDefeat();
+    this.art?.triggerCandleFlare(1.8);
+    this.vfx.spawnShockwave(0, 9.2, 0.8, VFX_COLORS.BRASS_GOLD, 5.2, 0.65);
+    this.vfx.spawnShockwave(statuePos.x, statuePos.y, statuePos.z, VFX_COLORS.BRASS_GOLD, 3.4, 0.55);
+    this.vfx.spawnImpactSparks(0, 8.8, 0.8, 28, 'victory');
+    this.vfx.spawnImpactSparks(statuePos.x, statuePos.y, statuePos.z, 20, 'victory');
+
+    // Tithe coin-arc from enemy alcove toward lower-right Tithe counter
+    const titheTarget = new THREE.Vector3(4.5, 4.2, 1.2);
+    for (let i = 0; i < 5; i++) {
+      this.vfx.spawnEnergyBolt(statuePos, titheTarget, {
+        color: VFX_COLORS.BRASS_GOLD,
+        dur: 0.42 + i * 0.04,
+        delay: 0.08 + i * 0.06,
+        arcLift: 1.8 + i * 0.2,
+        scale: 1.05,
+      });
+    }
+    if (titheGain > 0) {
+      this.emitCallout('tithe', `+${titheGain} TITHE`, titheTarget, 4);
+    }
+  }
+
+  private evalTileAnim(col: number, row: number): TileAnimOffset | null {
+    const isSel = this.selectedTile !== null && this.selectedTile.col === col && this.selectedTile.row === row;
+    const key = `${col},${row}`;
+    const anim = this.tileAnims.get(key);
+    if (!isSel && !anim) return null;
+
+    const out = this.tmpAnim;
+    out.dx = 0; out.dy = 0; out.dz = 0;
+    out.sx = 1; out.sy = 1; out.sz = 1;
+    out.rx = 0; out.ry = 0; out.rz = 0;
+
+    if (isSel) {
+      // Tactile lift + gentle living micro-tilt
+      out.dz += 0.26;
+      if (!this.reducedMotion) {
+        out.rx = Math.sin(this.elapsed * 3.8) * 0.08;
+        out.ry = Math.cos(this.elapsed * 3.1) * 0.09;
+      }
+    }
+
+    if (anim) {
+      if (anim.delay > 0) {
+        if (anim.kind === 'drop') {
+          out.dy += anim.fromDy;
+        }
+        return out;
+      }
+      const u = Math.min(1, anim.t / anim.dur);
+      if (anim.kind === 'swap') {
+        const ease = 1 - (1 - u) * (1 - u);
+        out.dx += anim.fromDx * (1 - ease);
+        out.dy += anim.fromDy * (1 - ease);
+        if (!this.reducedMotion) {
+          const arc = Math.sin(u * Math.PI);
+          out.dz += arc * 0.34;
+          const stretch = arc * 0.14;
+          out.sx *= 1 + stretch;
+          out.sy *= 1 - stretch * 0.65;
+        }
+      } else if (anim.kind === 'invalid') {
+        if (!this.reducedMotion) {
+          // Lunge toward neighbor then snap back with damped elastic recoil
+          const lunge = u < 0.42 ? Math.sin((u / 0.42) * Math.PI * 0.5) * 0.36 : Math.cos(((u - 0.42) / 0.58) * Math.PI * 1.5) * Math.exp(-(u - 0.42) * 5.0) * 0.36;
+          out.dx += anim.fromDx * lunge;
+          out.dy += anim.fromDy * lunge;
+          out.rz += Math.sin(u * Math.PI * 3) * (1 - u) * 0.12;
+        }
+      } else if (anim.kind === 'drop') {
+        if (u < 0.68) {
+          // Gravity-accelerated ease-in fall (t^2)
+          const fu = u / 0.68;
+          out.dy += anim.fromDy * (1 - fu * fu);
+          if (!this.reducedMotion) {
+            out.sy *= 1 + fu * 0.08;
+            out.sx *= 1 - fu * 0.05;
+          }
+        } else if (!this.reducedMotion) {
+          // Overshoot-and-settle damped landing bounce
+          const bu = (u - 0.68) / 0.32;
+          const bounce = Math.sin(bu * Math.PI) * Math.exp(-bu * 2.4);
+          out.dy -= bounce * 0.12;
+          out.sy *= 1 - bounce * 0.14;
+          out.sx *= 1 + bounce * 0.12;
+        }
+      }
+    }
+    return out;
+  }
+
+    spawnTurnShards(outcome: TurnOutcome): void {
     for (const ev of outcome.moteEvents.slice(0, 36)) {
       if (ev.outcome === 'scour_silt' || ev.outcome === 'scour_grain') {
         // Kick the lazy texture load; sweeps are drawn as one instanced batch.
@@ -757,7 +1214,7 @@ export class ReliquaryScene {
   }
 
   private syncTiles(enc: Encounter): void {
-    if (this.art?.syncTiles(enc, this.selectedTile)) {
+    if (this.art?.syncTiles(enc, this.selectedTile, (c, r) => this.evalTileAnim(c, r))) {
       if (this.selectedTile) {
         this.selectionRing.visible = true;
         this.selectionRing.position.set(colToX(this.selectedTile.col), boardRowToY(this.selectedTile.row), 0.42);
@@ -998,25 +1455,80 @@ export class ReliquaryScene {
   private tick(rawDt: number): void {
     const dt = Math.min(0.05, rawDt || 0.016);
     if (rawDt > 0.001) this.lastFps = this.lastFps * 0.9 + (1 / rawDt) * 0.1;
-    this.elapsed += dt;
 
-    // Smooth orbit damping
+    // Brief visual micro-hitstop (25-45ms on 4+/5+ matches & high cascades; never stalls input)
+    let simDt = dt;
+    if (this.hitstopRem > 0) {
+      this.hitstopRem = Math.max(0, this.hitstopRem - dt);
+      simDt = dt * 0.12;
+    }
+    this.elapsed += simDt;
+
+    // Decay camera micro-shake
+    if (this.shakeAmp > 0) {
+      this.shakeTime += dt;
+      this.shakeAmp = Math.max(0, this.shakeAmp - dt * 1.35);
+    }
+
+    // Smooth orbit damping + shake
     this.orbitYaw += (this.targetYaw - this.orbitYaw) * Math.min(1, dt * 10);
     this.orbitPitch += (this.targetPitch - this.orbitPitch) * Math.min(1, dt * 10);
     this.updateCameraLayout();
 
-    // Candle flame flicker
-    const flick = 1.0 + Math.sin(this.elapsed * 14.3) * 0.09 + Math.cos(this.elapsed * 23.1) * 0.05;
+    // Process scheduled VFX beats
+    for (let i = this.scheduledBeats.length - 1; i >= 0; i--) {
+      const b = this.scheduledBeats[i]!;
+      b.delay -= simDt;
+      if (b.delay <= 0) {
+        this.scheduledBeats.splice(i, 1);
+        b.run();
+      }
+    }
+
+    // Step per-tile animations & re-sync instanced tiles while any anim or selection is active
+    let tilesDirty = this.selectedTile !== null;
+    if (this.tileAnims.size > 0) {
+      tilesDirty = true;
+      for (const [key, anim] of this.tileAnims) {
+        if (anim.delay > 0) {
+          anim.delay -= simDt;
+          continue;
+        }
+        anim.t += simDt;
+        if (anim.kind === 'drop' && !anim.landedGlint && anim.t / anim.dur >= 0.68) {
+          anim.landedGlint = true;
+          const [cs, rs] = key.split(',');
+          this.vfx.spawnGlint(colToX(Number(cs)), boardRowToY(Number(rs)) - 0.32, 0.36, VFX_COLORS.BRASS_GOLD, 0.18, 0.3, 0.85);
+        }
+        if (anim.t >= anim.dur) {
+          this.tileAnims.delete(key);
+        }
+      }
+    }
+    if (tilesDirty && this.currentEnc) {
+      this.syncTiles(this.currentEnc);
+    }
+
+    // Selection ring warm brass pulse
+    if (this.selectionRing.visible) {
+      const rs = 1.0 + Math.sin(this.elapsed * 6.5) * 0.06;
+      this.selectionRing.scale.set(rs, rs, 1);
+    }
+
+    // Candle flame flicker + flare boost
+    const flareBoost = this.art?.getCandleFlareBoost() ?? 0;
+    const flick = 1.0 + Math.sin(this.elapsed * 14.3) * 0.09 + Math.cos(this.elapsed * 23.1) * 0.05 + flareBoost * 0.25;
     this.candleFlame.scale.set(1.0, flick, 1.0);
-    this.candleLight.intensity = 17.0 + Math.sin(this.elapsed * 11.7) * 2.2;
+    this.candleLight.intensity = 17.0 + Math.sin(this.elapsed * 11.7) * 2.2 + flareBoost * 10.5;
 
     // Enemy bust gentle levitation
     this.enemyBust.rotation.y = Math.sin(this.elapsed * 0.8) * 0.28;
     this.enemyBust.position.y = 0.1 + Math.sin(this.elapsed * 1.9) * 0.08;
 
-    // Dust motes drift
+    // Dust motes drift + art animations + pooled VFX
     this.dustPoints.rotation.y = this.elapsed * 0.02;
-    this.art?.tick(this.elapsed);
+    this.art?.tick(this.elapsed, simDt, this.reducedMotion);
+    this.vfx.tick(simDt);
 
     // Animate falling shards (instanced batches, rebuilt once per frame while any are live)
     if (this.fallingShards.length > 0) {

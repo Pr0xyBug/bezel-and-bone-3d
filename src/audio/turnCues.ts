@@ -37,26 +37,34 @@ export function playTurnCues(
 ): void {
   audio.playCue('tile_swap');
 
-  // Clears: one pop per cascade step, coloured by the dominant tile, pitched up by cascade depth and match size.
+  // Clears: 8-step rising harmonic cascade ladder, coloured by dominant tile & scaled by match size (3 vs 4 vs 5+).
   const steps = outcome.steps.filter((s) => s.cleared.length > 0);
   steps.forEach((s, i) => {
     const counts = [0, 0, 0, 0, 0];
     for (const c of s.cleared) if (c.tile >= 0 && c.tile < 5) counts[c.tile]!++;
     let best = 0;
     for (let t = 1; t < 5; t++) if (counts[t]! > counts[best]!) best = t;
-    const depth = Math.max(0, s.step);
-    const sizeBoost = Math.min(0.12, Math.max(0, s.cleared.length - 3) * 0.04);
-    const pitch = Math.pow(2, depth / 12) * (1 + sizeBoost);
-    const delay = 0.08 + i * 0.16;
-    audio.playCue(POP[best]!, { pitch, delay, gain: Math.min(1.1, 0.8 + s.cleared.length * 0.04) });
-    if (i > 0) audio.playCue('tile_fall', { delay: delay + 0.06 });
+    const delay = 0.06 + i * 0.13;
+    audio.playCascadeStep(i, s.cleared.length, POP[best]!, { delay });
+    if (i > 0) audio.playCue('tile_fall', { delay: delay + 0.05 });
   });
   const deepest = steps.reduce((m, s) => Math.max(m, s.step), 0);
-  const cascadeEnd = 0.08 + steps.length * 0.16;
+  const cascadeEnd = 0.06 + steps.length * 0.13;
   if (deepest >= 6) audio.playCue('cascade_perfected', { delay: cascadeEnd });
   else if (deepest >= 4) audio.playCue('cascade_bound', { delay: cascadeEnd });
   else if (deepest >= 2) audio.playCue('cascade_severed', { delay: cascadeEnd });
-  if (steps.length > 0) audio.playCue('tile_refill', { delay: cascadeEnd + 0.05 });
+  if (steps.length > 0) {
+    audio.playCue('tile_refill', { delay: cascadeEnd + 0.05 });
+    // Weight-tiered tile touchdown clack timed with gravity drop settle (Salt=light, Bone/Wax=med, Iron/Blood=heavy)
+    const lastStep = steps[steps.length - 1]!;
+    const lastTile = lastStep.cleared[0]?.tile ?? 0;
+    const dropCue: CueId = lastTile === 1 ? 'tile_drop_light' : (lastTile === 3 || lastTile === 4) ? 'tile_drop_heavy' : 'tile_drop_med';
+    audio.playCue(dropCue, { delay: cascadeEnd + 0.19 });
+    // High cascade / big match combo flourish
+    if (deepest >= 3 || steps.some((s) => s.cleared.length >= 5)) {
+      audio.playCue('combo_flourish', { delay: cascadeEnd + 0.02 });
+    }
+  }
 
   // Shards through the brass lip and into the shelf.
   const shardStart = cascadeEnd + 0.1;
@@ -94,8 +102,12 @@ export function playTurnCues(
   if (outcome.ghostDischarges > 0 && ghost && outcome.dischargedRelicUids.length === 0) audio.playCue('ghost_discharge', { delay: settle + 0.1 });
 
   if (outcome.damageDealt > 0) {
-    audio.playCue('damage_resolve', { delay: settle + 0.3, gain: Math.min(1.15, 0.8 + outcome.damageDealt / 60) });
-    audio.playCue('enemy_crack', { delay: settle + 0.36 });
+    audio.playCue('enemy_hit', { delay: settle + 0.28, gain: Math.min(1.1, 0.85 + outcome.damageDealt / 70) });
+    audio.playCue('damage_resolve', { delay: settle + 0.31, gain: Math.min(1.15, 0.8 + outcome.damageDealt / 60) });
+    audio.playCue('enemy_crack', { delay: settle + 0.38 });
+  }
+  if (after.ward !== before.ward || (outcome.wardedLoss === 0 && outcome.damageDealt > 0 && before.ward.length > 0)) {
+    audio.playCue('ward_shatter', { delay: settle + 0.26 });
   }
   if (outcome.siltAddedCols.length > 0) audio.playCue('silt_compact', { delay: settle + 0.3 });
 

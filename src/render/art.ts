@@ -26,6 +26,18 @@ export const artShelfRowToY = (row: number): number => 6.9 - row * ART_CELL;
 const CABINET_Y = 1.2;
 const CABINET_Z = -0.45;
 
+export interface TileAnimOffset {
+  dx: number;
+  dy: number;
+  dz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+}
+
 export interface ArtHost {
   root: THREE.Group;
   relicGroup: THREE.Group;
@@ -170,6 +182,14 @@ export class ReliquaryArt {
   private flameSprite: THREE.Sprite | null = null;
   private flameTex: THREE.Texture | null = null;
   private flameFrame = 0;
+  private relicPivots = new Map<number, { pivot: THREE.Group; baseX: number; baseY: number; baseZ: number }>();
+  private relicPulses = new Map<number, { t: number; dur: number; strong: boolean }>();
+  private statueHitTimer = 0;
+  private statueHitIntensity = 0;
+  private statueDefeatTimer = 0;
+  private statueBasePos = new THREE.Vector3(6.45, CABINET_Y + 2.35, 0.25);
+  private wardKicks = new Map<number, number>();
+  private candleFlareBoost = 0;
   ready = false;
 
   constructor(host: ArtHost, models: ModelLibrary) {
@@ -428,11 +448,16 @@ export class ReliquaryArt {
 
   // ---------------------------------------------------------------- per-state sync
 
-  syncTiles(enc: Encounter, selected: { col: number; row: number } | null): boolean {
+  syncTiles(
+    enc: Encounter,
+    selected: { col: number; row: number } | null,
+    getAnim?: (col: number, row: number) => TileAnimOffset | null,
+  ): boolean {
     if (!this.ready) return false;
     const mats: THREE.Matrix4[][] = Array.from({ length: TILE_COUNT }, () => []);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
+    const eu = new THREE.Euler();
     const pos = new THREE.Vector3();
     const scl = new THREE.Vector3();
     for (let c = 0; c < SIM.COLUMNS; c++) {
@@ -441,9 +466,18 @@ export class ReliquaryArt {
         const t = enc.board.getTile(c, r);
         if (t < 0 || t >= TILE_COUNT) continue;
         const isSel = selected && selected.col === c && selected.row === r;
-        const s = isSel ? 1.15 : 1.0;
-        pos.set(artColToX(c), artBoardRowToY(r), 0.2);
-        scl.set(s, s, s);
+        const anim = getAnim ? getAnim(c, r) : null;
+        const s = isSel ? 1.12 : 1.0;
+        if (anim) {
+          pos.set(artColToX(c) + anim.dx, artBoardRowToY(r) + anim.dy, 0.2 + anim.dz);
+          scl.set(s * anim.sx, s * anim.sy, s * anim.sz);
+          eu.set(anim.rx, anim.ry, anim.rz);
+          q.setFromEuler(eu);
+        } else {
+          pos.set(artColToX(c), artBoardRowToY(r), isSel ? 0.42 : 0.2);
+          scl.set(s, s, s);
+          q.identity();
+        }
         mats[t]!.push(m.clone().compose(pos, q, scl));
       }
     }
@@ -482,6 +516,7 @@ export class ReliquaryArt {
 
     // Relics
     this.shelfBadges = [];
+    this.relicPivots.clear();
     for (const inst of shelf.relics) this.addRelic(inst, enc, inst.uid === selectedRelicUid);
     this.flushShelfBadges();
 
@@ -685,6 +720,12 @@ export class ReliquaryArt {
 
     // Sign gem on the anchor cell (front face), kept from the procedural slice for readability.
     this.host.relicGroup.add(pivot);
+    this.relicPivots.set(inst.uid, {
+      pivot,
+      baseX: pivot.position.x,
+      baseY: pivot.position.y,
+      baseZ: pivot.position.z,
+    });
     void bw;
   }
 
@@ -1032,8 +1073,78 @@ export class ReliquaryArt {
     return o;
   }
 
-  tick(elapsed: number): void {
+  getRelicWorldPos(uid: number): THREE.Vector3 | null {
+    const entry = this.relicPivots.get(uid);
+    if (!entry) return null;
+    return new THREE.Vector3(entry.baseX, entry.baseY, entry.baseZ + 0.45);
+  }
+
+  getEnemyStatuePos(): THREE.Vector3 {
+    const statue = this.activeStatue();
+    if (statue) {
+      return new THREE.Vector3(statue.position.x, statue.position.y + 1.4, statue.position.z + 0.8);
+    }
+    return new THREE.Vector3(6.45, 5.8, 1.0);
+  }
+
+  getCandlePos(): THREE.Vector3 {
+    return new THREE.Vector3(-6.0, this.flameSprite ? this.flameSprite.position.y : 5.6, 1.8);
+  }
+
+  triggerRelicPulse(uid: number, isDischarge: boolean): void {
+    this.relicPulses.set(uid, { t: 0, dur: isDischarge ? 0.44 : 0.28, strong: isDischarge });
+  }
+
+  triggerStatueHit(intensity = 1.0): void {
+    this.statueHitTimer = 0.42;
+    this.statueHitIntensity = Math.min(1.6, Math.max(0.4, intensity));
+  }
+
+  triggerStatueDefeat(): void {
+    this.statueDefeatTimer = 1.1;
+  }
+
+  triggerWardShatter(col: number): void {
+    this.wardKicks.set(col, 0.36);
+  }
+
+  triggerCandleFlare(boost = 1.0): void {
+    this.candleFlareBoost = Math.min(2.0, Math.max(this.candleFlareBoost, boost));
+  }
+
+  getCandleFlareBoost(): number {
+    return this.candleFlareBoost;
+  }
+
+  private setObjectEmissive(obj: THREE.Object3D, hex: number, intensity: number): void {
+    obj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        const sm = mat as THREE.MeshStandardMaterial & { __origEmissive?: THREE.Color; __origEmissiveInt?: number };
+        if (!sm.isMeshStandardMaterial) continue;
+        if (!sm.__origEmissive) {
+          sm.__origEmissive = sm.emissive.clone();
+          sm.__origEmissiveInt = sm.emissiveIntensity;
+        }
+        if (intensity <= 0.001) {
+          sm.emissive.copy(sm.__origEmissive);
+          sm.emissiveIntensity = sm.__origEmissiveInt ?? 0;
+        } else {
+          sm.emissive.setHex(hex);
+          sm.emissiveIntensity = Math.max(sm.__origEmissiveInt ?? 0, intensity);
+        }
+      }
+    });
+  }
+
+  tick(elapsed: number, dt = 0.016, reducedMotion = false): void {
     if (!this.ready) return;
+
+    if (this.candleFlareBoost > 0) {
+      this.candleFlareBoost = Math.max(0, this.candleFlareBoost - dt * 2.4);
+    }
     if (this.flameTex && this.flameSprite) {
       const frame = Math.floor(elapsed * 14) % 64;
       if (frame !== this.flameFrame) {
@@ -1042,10 +1153,92 @@ export class ReliquaryArt {
         const fy = Math.floor(frame / 8);
         this.flameTex.offset.set(fx / 8, (7 - fy) / 8);
       }
-      const flick = 1 + Math.sin(elapsed * 13.1) * 0.06;
-      this.flameSprite.scale.set(0.9 * flick, 0.9 * flick, 1);
+      const flick = 1 + Math.sin(elapsed * 13.1) * 0.06 + this.candleFlareBoost * 0.35;
+      this.flameSprite.scale.set(0.9 * flick, 0.9 * flick * (1 + this.candleFlareBoost * 0.25), 1);
     }
+
+    for (const [uid, pulse] of this.relicPulses) {
+      pulse.t += dt;
+      const entry = this.relicPivots.get(uid);
+      if (pulse.t >= pulse.dur) {
+        if (entry) {
+          entry.pivot.position.set(entry.baseX, entry.baseY, entry.baseZ);
+          entry.pivot.scale.set(1, 1, 1);
+          this.setObjectEmissive(entry.pivot, 0x000000, 0);
+        }
+        this.relicPulses.delete(uid);
+        continue;
+      }
+      if (entry) {
+        const u = pulse.t / pulse.dur;
+        const env = Math.sin(u * Math.PI);
+        const bounce = reducedMotion ? 0 : Math.sin(u * Math.PI * 1.5) * Math.exp(-u * 3.2);
+        const amp = pulse.strong ? 0.22 : 0.11;
+        entry.pivot.position.set(
+          entry.baseX,
+          entry.baseY + Math.max(0, bounce) * amp,
+          entry.baseZ + env * (pulse.strong ? 0.28 : 0.14),
+        );
+        const sc = 1 + (reducedMotion ? 0 : env * (pulse.strong ? 0.14 : 0.07));
+        entry.pivot.scale.set(sc, sc, sc);
+        this.setObjectEmissive(entry.pivot, pulse.strong ? 0xffd26a : 0xe8be63, env * (pulse.strong ? 1.15 : 0.65));
+      }
+    }
+
+    for (const [col, rem] of this.wardKicks) {
+      const next = rem - dt;
+      const wm = this.wardMeshes.get(col);
+      if (next <= 0) {
+        if (wm) wm.position.z = 0.14;
+        this.wardKicks.delete(col);
+      } else {
+        this.wardKicks.set(col, next);
+        if (wm && !reducedMotion) {
+          const u = next / 0.36;
+          wm.position.z = 0.14 + Math.sin(u * Math.PI * 3) * u * 0.32;
+        }
+      }
+    }
+
     const statue = this.activeStatue();
-    if (statue) statue.rotation.y = Math.sin(elapsed * 0.6) * 0.22;
+    if (statue) {
+      if (this.statueBasePos.y === CABINET_Y + 2.35 && statue.position.y > 0) {
+        this.statueBasePos.copy(statue.position);
+      }
+      let rotY = Math.sin(elapsed * 0.6) * 0.22;
+      let rotZ = 0;
+      let offX = 0;
+      let offY = 0;
+      if (this.statueHitTimer > 0) {
+        this.statueHitTimer = Math.max(0, this.statueHitTimer - dt);
+        const u = this.statueHitTimer / 0.42;
+        if (!reducedMotion) {
+          const wobble = Math.sin(u * Math.PI * 4.5) * u * this.statueHitIntensity;
+          rotZ = wobble * 0.14;
+          offX = wobble * 0.22;
+          offY = Math.abs(wobble) * 0.1;
+        }
+        this.setObjectEmissive(statue, 0xf29f3d, u * 1.15 * this.statueHitIntensity);
+        if (this.statueHitTimer === 0 && this.statueDefeatTimer === 0) {
+          this.setObjectEmissive(statue, 0x000000, 0);
+        }
+      }
+      if (this.statueDefeatTimer > 0) {
+        this.statueDefeatTimer = Math.max(0, this.statueDefeatTimer - dt);
+        const u = 1 - this.statueDefeatTimer / 1.1;
+        this.setObjectEmissive(statue, 0xf4cf72, Math.sin(u * Math.PI) * 1.6);
+        if (!reducedMotion) {
+          offY += u * 0.35;
+          rotY += u * 0.8;
+        }
+        if (this.statueDefeatTimer === 0) {
+          this.setObjectEmissive(statue, 0x000000, 0);
+        }
+      }
+      statue.rotation.y = rotY;
+      statue.rotation.z = rotZ;
+      statue.position.x = this.statueBasePos.x + offX;
+      statue.position.y = this.statueBasePos.y + offY;
+    }
   }
 }

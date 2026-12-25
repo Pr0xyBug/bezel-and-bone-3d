@@ -5,7 +5,7 @@ import './ui/styles.css';
 import { PALETTES } from './content';
 import { ReliquaryAudio } from './audio/manager';
 import { playTurnCues, snapshotRelics, type TurnSnap } from './audio/turnCues';
-import { ReliquaryScene } from './render/scene';
+import { ReliquaryScene, type FloatingCalloutEvent } from './render/scene';
 import {
   RunController,
   computeFallPreview,
@@ -48,6 +48,9 @@ declare global {
       showDefeat: () => void;
       ensureArt: () => Promise<boolean>;
       getAudioCues: () => string[];
+      triggerInvalidSwap: () => void;
+      dismissOnboarding: () => void;
+      resetOnboarding: () => void;
     };
   }
 }
@@ -69,6 +72,27 @@ async function boot(): Promise<void> {
   let showGuide = false;
   let collection = loadCollection();
   const todayIso = new Date().toISOString().slice(0, 10);
+  const ONBOARD_KEY = 'bezel_bone_onboarding_v1';
+  const REDUCED_KEY = 'bezel_bone_reduced_motion_v1';
+  let onboardState: { battleDone: boolean; shopDone: boolean } = { battleDone: false, shopDone: false };
+  try {
+    const raw = localStorage.getItem(ONBOARD_KEY);
+    if (raw) onboardState = { ...onboardState, ...(JSON.parse(raw) as Partial<typeof onboardState>) };
+  } catch { /* ignore */ }
+  function saveOnboard(): void {
+    try { localStorage.setItem(ONBOARD_KEY, JSON.stringify(onboardState)); } catch { /* ignore */ }
+  }
+  let battleTourStep: number | null = null; // 0 | 1 | 2
+  let showShopTip = false;
+
+  let reducedMotion = false;
+  try {
+    const rawRm = localStorage.getItem(REDUCED_KEY);
+    if (rawRm !== null) reducedMotion = rawRm === '1';
+    else reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+  } catch { /* ignore */ }
+
+  let floatingCallouts: FloatingCalloutEvent[] = [];
 
   let scene!: ReliquaryScene;
 
@@ -106,33 +130,49 @@ async function boot(): Promise<void> {
   function commitSwap(swap: SwapMove): boolean {
     if (screen !== 'battle' || run.encounter.finished) return false;
     const before = snapTurn();
+    const titheBefore = run.tithe;
     const outcome = run.encounter.resolveTurn(swap);
     if (!outcome.legal) {
       audio.playCue('tile_invalid');
+      scene.playInvalidSwap(swap);
       return false;
     }
     const after = snapTurn();
+    const relicRowFn = (uid: number) => {
+      const inst = run.encounter.shelf.relics.find((r) => r.uid === uid);
+      return inst ? Math.max(...inst.footprintLive.map((c) => c.y)) : 0;
+    };
     playTurnCues(
       audio,
       outcome,
       before,
       after,
       run.encounter.log,
-      (uid) => {
-        const inst = run.encounter.shelf.relics.find((r) => r.uid === uid);
-        return inst ? Math.max(...inst.footprintLive.map((c) => c.y)) : 0;
-      },
+      relicRowFn,
       run.encounter.ghost !== null,
     );
     audio.setCombatIntensity(run.encounter.enemy.hp / Math.max(1, run.encounter.enemy.maxHp));
     scene.spawnTurnShards(outcome);
+    const wickDelta = Math.max(0, after.wicks - before.wicks);
+    const wardChanged = after.ward !== before.ward;
+    const piercedWard = outcome.wardedLoss === 0 && outcome.damageDealt > 0 && run.encounter.enemy.ward.length > 0;
+    scene.playTurnJuice(swap, outcome, {
+      wickDelta,
+      wardChanged,
+      piercedWard,
+      titheGain: outcome.won ? Math.max(0, run.tithe - titheBefore + 6) : 0,
+      relicRow: relicRowFn,
+    });
     selectedTile = null;
     preview = null;
     saveRunSummary(run);
 
     if (run.encounter.finished) {
       if (run.encounter.won) {
-        if (run.mode !== 'endless' && run.checkpointIndex >= SIM.CHECKPOINTS - 1) audio.playCue('mus_run_won', { delay: 2.2 });
+        if (run.mode !== 'endless' && run.checkpointIndex >= SIM.CHECKPOINTS - 1) {
+          audio.playCue('vigil_victory', { delay: 0.45 });
+          audio.playCue('mus_run_won', { delay: 2.2 });
+        }
         collection = recordCollectionProgress(collection, run, todayIso);
       }
       screen = 'summary';
@@ -158,6 +198,11 @@ async function boot(): Promise<void> {
       preview = null;
       audio.setMusicMode(run.encounter.ghost ? 'ghost' : 'combat');
       saveRunSummary(run);
+      if (!onboardState.battleDone && run.checkpointIndex === 0) {
+        battleTourStep = 0;
+      } else {
+        battleTourStep = null;
+      }
       sync();
     },
     continueRun() {
@@ -212,6 +257,48 @@ async function boot(): Promise<void> {
     resetCamera() {
       scene.resetCamera();
     },
+    setReducedMotion(val: boolean) {
+      reducedMotion = val;
+      try { localStorage.setItem(REDUCED_KEY, val ? '1' : '0'); } catch { /* ignore */ }
+      scene.setReducedMotion(val);
+      sync();
+    },
+    nextBattleTourStep() {
+      audio.playCue('ui_click');
+      if (battleTourStep === null) return;
+      if (battleTourStep >= 2) {
+        battleTourStep = null;
+        onboardState.battleDone = true;
+        saveOnboard();
+      } else {
+        battleTourStep += 1;
+      }
+      sync();
+    },
+    skipBattleTour() {
+      audio.playCue('ui_back');
+      battleTourStep = null;
+      onboardState.battleDone = true;
+      saveOnboard();
+      sync();
+    },
+    dismissShopTip() {
+      audio.playCue('ui_click');
+      showShopTip = false;
+      onboardState.shopDone = true;
+      saveOnboard();
+      sync();
+    },
+    replayOnboarding() {
+      audio.playCue('ui_confirm');
+      onboardState = { battleDone: false, shopDone: false };
+      saveOnboard();
+      showOptions = false;
+      showGuide = false;
+      if (screen === 'battle') battleTourStep = 0;
+      else if (screen === 'shop') showShopTip = true;
+      sync();
+    },
     selectRelic(uid) {
       if (uid !== null && uid !== selectedRelicUid) audio.playCue('relic_pickup');
       selectedRelicUid = uid;
@@ -241,6 +328,9 @@ async function boot(): Promise<void> {
       audio.playCue('tithe_gain');
       screen = run.runOver ? 'summary' : 'shop';
       audio.setMusicMode('shop');
+      if (screen === 'shop' && !onboardState.shopDone) {
+        showShopTip = true;
+      }
       saveRunSummary(run);
       sync();
     },
@@ -406,7 +496,16 @@ async function boot(): Promise<void> {
     onClickShelfCell() {
       // Handled via onSelectRelic
     },
+    onFloatingCallout(ev) {
+      floatingCallouts = [...floatingCallouts.slice(-5), ev];
+      sync();
+      window.setTimeout(() => {
+        floatingCallouts = floatingCallouts.filter((c) => c.id !== ev.id);
+        sync();
+      }, 1150);
+    },
   });
+  scene.setReducedMotion(reducedMotion);
 
   applySelectedPalette();
 
@@ -449,6 +548,10 @@ async function boot(): Promise<void> {
           showLog,
           showGuide,
           todayIso,
+          reducedMotion,
+          floatingCallouts,
+          battleTourStep,
+          showShopTip,
         },
         actions,
       }),
@@ -471,6 +574,31 @@ async function boot(): Promise<void> {
     getStats: () => scene.getStats(),
     ensureArt: () => scene.ensureArt(),
     getAudioCues: () => audio.getPlayedCues(),
+    triggerInvalidSwap: () => {
+      // Find two adjacent cells whose swap is illegal
+      const enc = run.encounter;
+      for (let c = 0; c < SIM.COLUMNS - 1; c++) {
+        for (let r = 0; r < enc.board.columnHeight(c); r++) {
+          if (r >= enc.board.columnHeight(c + 1)) continue;
+          const sw: SwapMove = { x1: c, y1: r, x2: c + 1, y2: r };
+          const p = computeFallPreview(enc, sw);
+          if (!p.legal) {
+            commitSwap(sw);
+            return;
+          }
+        }
+      }
+    },
+    dismissOnboarding: () => {
+      battleTourStep = null;
+      showShopTip = false;
+      onboardState = { battleDone: true, shopDone: true };
+      saveOnboard();
+      sync();
+    },
+    resetOnboarding: () => {
+      actions.replayOnboarding();
+    },
     startRun: (opts) =>
       actions.startRun({
         mode: opts?.mode ?? 'standard',

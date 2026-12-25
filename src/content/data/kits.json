@@ -40,18 +40,29 @@
       "relics": [
         {
           "id": "knuckle_nail",
-          "origin": [4, 1],
+          "origin": [
+            4,
+            1
+          ],
           "rotation": 0,
-          "_cells": ["(4,S1)"]
+          "_cells": [
+            "(4,S1)"
+          ]
         },
         {
           "id": "ossuary_wick",
-          "origin": [4, 2],
+          "origin": [
+            4,
+            2
+          ],
           "rotation": 0,
-          "_cells": ["(4,S2)", "(4,S3)"]
+          "_cells": [
+            "(4,S2)",
+            "(4,S3)"
+          ]
         }
       ],
-      "_circuit": "Knuckle Nail signs IRON, Ossuary Wick thirsts IRON. Ossuary Wick signs BONE, Knuckle Nail thirsts BONE. Closed in column 4.",
+      "_circuit": "Balanced starter loop in Column 4: Bone feeds Knuckle Nail, Iron feeds Ossuary Wick.",
       "_shape": "A spine. Three cells in one column, no gaps.",
       "_why": [
         "Transcribed from docs/DESIGN.md 12.1, which specifies this kit exactly - the relics, the cells and the reason. It is not authored and must not be rebalanced here.",
@@ -71,18 +82,30 @@
       "relics": [
         {
           "id": "brass_lectern",
-          "origin": [3, 1],
+          "origin": [
+            3,
+            1
+          ],
           "rotation": 0,
-          "_cells": ["(3,S1)", "(4,S1)"]
+          "_cells": [
+            "(3,S1)",
+            "(4,S1)"
+          ]
         },
         {
           "id": "the_dry_lip",
-          "origin": [3, 2],
+          "origin": [
+            3,
+            2
+          ],
           "rotation": 0,
-          "_cells": ["(3,S2)", "(4,S2)"]
+          "_cells": [
+            "(3,S2)",
+            "(4,S2)"
+          ]
         }
       ],
-      "_circuit": "The Brass Lectern signs SALT, The Dry Lip thirsts SALT. The Dry Lip signs BONE, The Brass Lectern thirsts BONE. Closed in columns 3 AND 4.",
+      "_circuit": "Wide 2-column loop (Cols 3–4): Salt and Bone feed each other while clearing Sediment.",
       "_shape": "A block. Two wide relics squared off, two columns by two rows, all of it shallow.",
       "_why": [
         "The Acolyte inverted. Where the Acolyte is one column three deep, the Verger is two columns two deep, so it is the same four-ish cells arranged to broadcast rather than to concentrate - docs/DESIGN.md 4.3's 'wide catches broadly and shallowly' as a starting position rather than as a tooltip.",
@@ -102,18 +125,28 @@
       "relics": [
         {
           "id": "iron_bramble",
-          "origin": [4, 1],
+          "origin": [
+            4,
+            1
+          ],
           "rotation": 0,
-          "_cells": ["(4,S1)"]
+          "_cells": [
+            "(4,S1)"
+          ]
         },
         {
           "id": "guttered_stub",
-          "origin": [4, 2],
+          "origin": [
+            4,
+            2
+          ],
           "rotation": 0,
-          "_cells": ["(4,S2)"]
+          "_cells": [
+            "(4,S2)"
+          ]
         }
       ],
-      "_circuit": "Iron Bramble signs WAX, Guttered Stub thirsts WAX. Guttered Stub signs IRON, Iron Bramble thirsts IRON. Closed in column 4.",
+      "_circuit": "Fast, compact loop in Column 4: Iron Bramble grows into open slots for quick scaling.",
       "_shape": "Two single cells in one column, and nineteen empty ones. The sparsest kit in the set, and the emptiness is the kit.",
       "_why": [
         "Archetype D, the engine. Iron Bramble is GROWING: it takes a new cell every second time it fires, LEFT first, then RIGHT, then DOWN, and if there is no room it cracks instead. Starting it at (4,S1) with (3,S1) empty means the first growth is guaranteed to succeed and guaranteed to be visible - and the second and third are not, which is the lesson. Packing tight is the instinct every bag game installs, and this kit is the one that punishes it.",
@@ -133,18 +166,29 @@
       "relics": [
         {
           "id": "rusting_transept",
-          "origin": [3, 1],
+          "origin": [
+            3,
+            1
+          ],
           "rotation": 0,
-          "_cells": ["(3,S1)", "(4,S1)"]
+          "_cells": [
+            "(3,S1)",
+            "(4,S1)"
+          ]
         },
         {
           "id": "the_white_ledge",
-          "origin": [3, 3],
+          "origin": [
+            3,
+            3
+          ],
           "rotation": 0,
-          "_cells": ["(3,S3)"]
+          "_cells": [
+            "(3,S3)"
+          ]
         }
       ],
-      "_circuit": "The Rusting Transept signs SALT, The White Ledge thirsts SALT. The White Ledge signs IRON, The Rusting Transept thirsts IRON. Closed in column 3.",
+      "_circuit": "Deep-row hitter: The White Ledge sits in Row S3 (×2 charge) and clears Silt as it fires.",
       "_shape": "A gapped column. A wide relic on the lip, a single deep cell three rows under one of its two mouths, and (3,S2) deliberately left empty between them.",
       "_why": [
         "The only kit with a hole in it, and the hole is the teaching. A mote falls the whole column and is offered to every maw it passes; an empty cell costs it nothing. So the gap is free, and what it buys is DEPTH BAND - The White Ledge sits at S3, which is band 2, so every mote it drinks is worth 2 charge instead of 1, and its tally doubles when all its maws are band 2 or deeper. The design's 'deep is strong and deep drowns first' with both halves live at once: S3 is also the only row silt can reach at 3 rows.",
@@ -164,18 +208,30 @@
       "relics": [
         {
           "id": "hollow_span",
-          "origin": [3, 1],
+          "origin": [
+            3,
+            1
+          ],
           "rotation": 0,
-          "_cells": ["(3,S1)", "(4,S1)"]
+          "_cells": [
+            "(3,S1)",
+            "(4,S1)"
+          ]
         },
         {
           "id": "the_slow_burn",
-          "origin": [4, 2],
+          "origin": [
+            4,
+            2
+          ],
           "rotation": 1,
-          "_cells": ["(4,S2)", "(5,S2)"]
+          "_cells": [
+            "(4,S2)",
+            "(5,S2)"
+          ]
         }
       ],
-      "_circuit": "The Hollow Span signs WAX, The Slow Burn thirsts WAX. The Slow Burn signs SALT, The Hollow Span thirsts SALT. Closed in column 4 ONLY - columns 3 and 5 are outriggers that catch but are not fed.",
+      "_circuit": "Offset stair across Columns 3–5: Wax and Salt loop through Column 4 for steady Candle & clears.",
       "_shape": "A stair. Two horizontal bars offset by one column, S1 and S2, spanning three columns between them.",
       "_why": [
         "The last kit and the most spatially demanding, because it is the only one whose circuit closes in a single column while the relics themselves span three. Column 4 is the whole engine; columns 3 and 5 are mouths that eat whatever the board sends and give nothing back to the loop. That is docs/DESIGN.md 4.5's first clause - a layout's value is a function of the SET OF COLUMNS each relic occupies - stated as a starting position: slide either bar one column and the kit stops being a circuit at all.",

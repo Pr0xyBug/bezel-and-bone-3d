@@ -24,6 +24,7 @@ import {
   type TileType,
 } from '../content/types';
 import type { AudioPrefs } from '../audio/manager';
+import type { FloatingCalloutEvent } from '../render/scene';
 import type { Encounter } from '../sim/encounter';
 import type { FallPreview } from '../sim/preview';
 import type { CollectionProgress, GameMode, RunController } from '../sim/run';
@@ -49,6 +50,10 @@ export interface UiState {
   showLog: boolean;
   showGuide: boolean;
   todayIso: string;
+  reducedMotion: boolean;
+  floatingCallouts: readonly FloatingCalloutEvent[];
+  battleTourStep: number | null;
+  showShopTip: boolean;
 }
 
 export interface UiActions {
@@ -77,6 +82,11 @@ export interface UiActions {
   rotateRelic: (uid: number) => void;
   proceedNextCheckpoint: () => void;
   selectPalette: (paletteId: string) => void;
+  setReducedMotion: (val: boolean) => void;
+  nextBattleTourStep: () => void;
+  skipBattleTour: () => void;
+  dismissShopTip: () => void;
+  replayOnboarding: () => void;
 }
 
 type ShopPick =
@@ -116,9 +126,17 @@ function TagRow({ tags }: { tags: readonly number[] }) {
   );
 }
 
+const TILE_TOOLTIPS: readonly string[] = [
+  'Bone — fuels Bone relics for direct damage.',
+  'Salt — clears Silt and Sediment from your shelf.',
+  'Wax — fuels Candle relics and refunds turns.',
+  'Iron — pierces enemy Ward shields for full damage.',
+  'Blood — builds Fervour to multiply all damage.',
+];
+
 function TileBadge({ label, tile }: { label: string; tile: TileType }) {
   return (
-    <span class="tile-badge">
+    <span class="tile-badge" title={TILE_TOOLTIPS[tile] ?? ''}>
       <img class="tile-icon" src={tileIcon(tile)} alt="" draggable={false} />
       {label}: {TILE_NAMES[tile]}
     </span>
@@ -257,7 +275,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
             <img class="title-logo" src={`${ART}/ui/logo_bezel_bone_3d.webp`} alt="Bezel & Bone: The Reliquary Engine" draggable={false} />
             <div class="title-eyebrow">CampAIgn 3D · Reliquary Edition</div>
             <h1 class="title-h1 sr-only">BEZEL &amp; BONE</h1>
-            <p class="title-sub">The Reliquary Engine — Match-3 Spatial Inventory Roguelike</p>
+            <p class="title-sub">Match tiles to charge 3D relics, chain combos, and shatter enemies before your candle burns out.</p>
 
             <div class="setup-grid">
               <div class="setup-box">
@@ -292,13 +310,13 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   ))}
                 </div>
                 <div class="kit-desc">
-                  {vigil === 1 && 'Standard 10-checkpoint pilgrimage.'}
-                  {vigil === 2 && 'Enemy Rules activate earlier (CP3).'}
-                  {vigil === 3 && '+15% Enemy HP across the run.'}
-                  {vigil === 4 && '+1 Warded column from CP4 onward.'}
-                  {vigil === 5 && '-1 Starting Wick per checkpoint.'}
-                  {vigil === 6 && '+25% Enemy HP across the run.'}
-                  {vigil === 7 && 'Double stacked Rules from CP6 onward.'}
+                  {vigil === 1 && 'Standard 10-fight run. Best place to start.'}
+                  {vigil === 2 && 'Enemy modifiers start earlier (Fight 3).'}
+                  {vigil === 3 && 'Enemies have +15% HP.'}
+                  {vigil === 4 && 'Enemies Ward +1 extra column from Fight 4 on.'}
+                  {vigil === 5 && 'Start each fight with 1 fewer Candle turn.'}
+                  {vigil === 6 && 'Enemies have +25% HP.'}
+                  {vigil === 7 && 'Enemies stack 2 modifiers from Fight 6 on.'}
                 </div>
               </div>
             </div>
@@ -309,12 +327,12 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
             >
               <div>
                 <div>
-                  <strong>Ruleset:</strong> {expandedRules ? 'Expanded Rules' : 'Shipped 2D Parity (Default)'}
+                  <strong>Ruleset:</strong> {expandedRules ? 'Expanded Rules' : 'Classic Rules (Default)'}
                 </div>
                 <div class="toggle-hint">
                   {expandedRules
-                    ? 'Wax 4/5-matches refund wicks · +10 socketed relics · Cascade & Memory triggers active'
-                    : 'Original 2D balance & golden-trace parity (toggle on for Wax refunds & extra sockets)'}
+                    ? '4/5-tile Wax matches refund Candle turns · +10 socketed relics · extra combo triggers'
+                    : 'Balanced classic ruleset (toggle on for Wax turn refunds and extra reagent sockets)'}
                 </div>
               </div>
               <input
@@ -391,7 +409,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
               <div class="hud-stats">
                 {enc.ghost && (
-                  <span class="stat-chip ghost" title="Overflow shards in Ghost columns charge the Shade. Cap: -1 wick/turn, max -2/fight.">
+                  <span class="stat-chip ghost" title="Unclaimed tiles in Ghost columns charge the Shade and drain Candle turns (max -2 per fight).">
                     GHOST: {enc.ghost.name}
                   </span>
                 )}
@@ -405,7 +423,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   <span class="candle-meter" aria-hidden="true">
                     <span class="candle-meter-fill" style={{ height: `${Math.max(6, Math.min(100, (enc.wicks / Math.max(1, enc.wicksMax)) * 100))}%` }} />
                   </span>
-                  Wicks {enc.wicks}/{enc.wicksMax}
+                  Candle {enc.wicks}/{enc.wicksMax}
                 </span>
                 <span class="stat-chip">Fervour ×{enc.fervour.toFixed(2)}</span>
                 <button class="btn btn-sm" onClick={actions.toggleGuide} title="How to Play / Circuit Guide">?</button>
@@ -416,18 +434,18 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
             {preview && preview.legal && (
               <div class="preview-banner" data-testid="fall-preview">
-                <span><strong>FALL PREVIEW</strong></span>
+                <span><strong>SWAP PREVIEW</strong></span>
                 <span class="preview-dmg">+{preview.projectedDamage} DMG</span>
                 <span class="preview-drinks">
                   {preview.mawDrinks.length > 0
-                    ? `Drinks: ${preview.mawDrinks.map((d) => `${d.relicName}${d.willDischarge ? ' ⚡' : ''}`).join(', ')}`
-                    : 'Overflow only'}
+                    ? `Charges: ${preview.mawDrinks.map((d) => `${d.relicName}${d.willDischarge ? ' ⚡FIRES' : ''}`).join(', ')}`
+                    : 'No relic match (falls to bottom)'}
                 </span>
                 {preview.warnings.length > 0 && (
                   <span class="preview-warn">{preview.warnings.join(' · ')}</span>
                 )}
                 <button class="btn btn-primary btn-sm nowrap" onClick={actions.confirmPreviewSwap}>
-                  Commit Swap
+                  Make Swap
                 </button>
               </div>
             )}
@@ -480,9 +498,63 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
             </div>
           )}
 
+          {state.floatingCallouts.length > 0 && (
+            <div class="floating-callout-layer" aria-hidden="true">
+              {state.floatingCallouts.map((c) => (
+                <div
+                  key={c.id}
+                  class={`floating-callout kind-${c.kind} tier-${Math.min(6, Math.max(1, c.tier))}`}
+                  style={{ left: `${c.xPct}%`, top: `${c.yPct}%` }}
+                >
+                  <div class="fc-main">{c.text}</div>
+                  {c.subtext && <div class="fc-sub">{c.subtext}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {state.battleTourStep !== null && (
+            <div class="onboarding-card" data-testid="onboarding-tour" role="dialog" aria-label="Quick Start Guide">
+              <div class="onboarding-head">
+                <span class="onboarding-step-pill">Quick Guide · {state.battleTourStep + 1} / 3</span>
+                <button class="btn btn-sm" data-testid="btn-onboarding-skip" onClick={actions.skipBattleTour}>Skip</button>
+              </div>
+              {state.battleTourStep === 0 && (
+                <div class="onboarding-body">
+                  <strong>Goal: Defeat the Enemy Before Your Candle Burns Out</strong>
+                  <p>Drain the enemy&apos;s HP bar at the top before your <strong>Candle</strong> turns hit 0. Click or drag any two adjacent tiles to swap and match 3 or more.</p>
+                </div>
+              )}
+              {state.battleTourStep === 1 && (
+                <div class="onboarding-body">
+                  <strong>Match Tiles to Fuel Your Relics</strong>
+                  <p>Every tile material does something different:</p>
+                  <div class="onboarding-tiles">
+                    <span title={TILE_TOOLTIPS[0]}><img class="tile-icon" src={tileIcon(0)} alt="" /> <strong>Bone</strong>: Damage</span>
+                    <span title={TILE_TOOLTIPS[1]}><img class="tile-icon" src={tileIcon(1)} alt="" /> <strong>Salt</strong>: Clears Silt</span>
+                    <span title={TILE_TOOLTIPS[2]}><img class="tile-icon" src={tileIcon(2)} alt="" /> <strong>Wax</strong>: Candle turns</span>
+                    <span title={TILE_TOOLTIPS[3]}><img class="tile-icon" src={tileIcon(3)} alt="" /> <strong>Iron</strong>: Pierces Ward</span>
+                    <span title={TILE_TOOLTIPS[4]}><img class="tile-icon" src={tileIcon(4)} alt="" /> <strong>Blood</strong>: Damage ×</span>
+                  </div>
+                </div>
+              )}
+              {state.battleTourStep === 2 && (
+                <div class="onboarding-body">
+                  <strong>Relics Fire Automatically</strong>
+                  <p>Cleared tiles drop straight down into the relics below. Fill a relic&apos;s charge bar and it fires automatically—blasting the enemy, breaking Ward, or restoring Candle turns. Deeper rows (<strong>S3 = ×2</strong>) hit harder!</p>
+                </div>
+              )}
+              <div class="onboarding-foot">
+                <button class="btn btn-primary btn-sm" data-testid="btn-onboarding-next" onClick={actions.nextBattleTourStep}>
+                  {state.battleTourStep >= 2 ? 'Start Fighting →' : 'Next →'}
+                </button>
+              </div>
+            </div>
+          )}
+
           <div class="hud-bottom">
             <div class="hud-bottom-group">
-              <button class="btn btn-sm" onClick={actions.toggleLog}>{state.showLog ? 'Hide Log' : 'Why Log'}</button>
+              <button class="btn btn-sm" onClick={actions.toggleLog}>{state.showLog ? 'Hide Log' : 'Turn Log'}</button>
               <button class="btn btn-sm" data-testid="btn-preview-best" onClick={actions.previewBestSwap}>
                 Preview Best Swap
               </button>
@@ -511,7 +583,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               <div class="modal-title-block">
                 <div class="modal-title">THE TITHE SHOP</div>
                 <div class="modal-subtitle">
-                  Checkpoint {run.checkpointIndex + 1} Cleared · Shelf {run.shelf.rows}/6 Rows · Click any relic or offer to place on the shelf grid
+                  Fight {run.checkpointIndex + 1} Cleared · Shelf {run.shelf.rows}/6 Rows · Buy a relic or reagent, then click a slot on the grid to place it (R to rotate)
                 </div>
               </div>
               <div class="modal-actions-row">
@@ -667,6 +739,14 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               </div>
 
               <div class="shop-offers-col">
+              {state.showShopTip && (
+                <div class="shop-onboard-banner" data-testid="shop-onboarding-tip">
+                  <div>
+                    <strong>Shop &amp; Reagents:</strong> Click <strong>Buy</strong>, then click a grid slot to place (<strong>R</strong> rotates). <strong>Reagents</strong> socket onto a relic, bridge two relics for combos, or sit in an empty column to spawn more of that tile.
+                  </div>
+                  <button class="btn btn-sm nowrap" data-testid="btn-shop-tip-dismiss" onClick={actions.dismissShopTip}>Got it</button>
+                </div>
+              )}
               <div class="setup-label obsidian-heading">Relic Offers</div>
               <div class="offer-grid">
                 {run.shop.relicOffers.map((offer, i) => {
@@ -919,7 +999,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <strong>{enc.wicks}/{enc.wicksMax}</strong>
               </div>
               <div class="summary-stat">
-                <span>Total Tally</span>
+                <span>Total Damage</span>
                 <strong>{enc.damageTotal}</strong>
               </div>
               <div class="summary-stat">
@@ -943,20 +1023,23 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
         <div class="modal-backdrop" onClick={actions.toggleGuide}>
           <div class="modal-card guide-card" onClick={(e) => e.stopPropagation()}>
             <div class="modal-head">
-              <strong class="modal-title">How to Play — The Reliquary Circuit</strong>
-              <button class="btn btn-sm" onClick={actions.toggleGuide}>Close</button>
+              <strong class="modal-title">How to Play</strong>
+              <div class="modal-actions-row">
+                <button class="btn btn-sm" onClick={actions.replayOnboarding}>Replay Guided Tour</button>
+                <button class="btn btn-sm" onClick={actions.toggleGuide}>Close</button>
+              </div>
             </div>
             <div class="modal-body guide-body">
               <div class="guide-step">
-                <strong>1. Match &amp; Fall</strong>
-                <p>Swap two adjacent tiles on the stained-glass board. Cleared shards fall straight down through the Brass Lip into that column&apos;s Shelf.</p>
+                <strong>1. Swap &amp; Match Tiles</strong>
+                <p>Swap two adjacent tiles to match 3 or more. Cleared tiles drop straight down into the shelf column directly below.</p>
               </div>
               <div class="guide-step">
-                <strong>2. Sign → Thirst Circuit</strong>
-                <p>Each relic&apos;s <em>Sign</em> weights more of that tile into its column. When a shard matching a relic&apos;s <em>Thirst</em> hits its top maw, it charges. Full charge discharges <em>Tally</em> damage!</p>
+                <strong>2. Charge &amp; Fire Relics</strong>
+                <p>Each relic spawns more of its <strong>Sign</strong> tile in its column, and charges when its <strong>Thirst</strong> tile drops onto it. When full, it fires automatically—dealing damage, breaking Ward, or adding Candle turns!</p>
               </div>
               <div class="guide-step">
-                <strong>3. Depth Bands, Silt &amp; Ward</strong>
+                <strong>3. Deeper Rows, Silt &amp; Ward</strong>
                 <p>Deeper rows multiply charge (S1–S2 <strong>×1</strong>, S3–S4 <strong>×2</strong>, S5–S6 <strong>×3</strong>). Unclaimed shards build Sediment → Silt (which drowns relics); <strong>Salt</strong> scours Silt. <strong>Iron</strong> Tally pierces Ward shutters.</p>
               </div>
               <div class="guide-step">
@@ -1008,6 +1091,18 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   onChange={(e) => actions.updateAudio({ muted: (e.target as HTMLInputElement).checked })}
                 />
               </label>
+              <label class="option-row">
+                <span>Reduced Motion (disables shake &amp; hitstop)</span>
+                <input
+                  class="brass-check"
+                  type="checkbox" checked={state.reducedMotion}
+                  onChange={(e) => actions.setReducedMotion((e.target as HTMLInputElement).checked)}
+                />
+              </label>
+              <div class="option-row">
+                <span>First-Time Guided Tour</span>
+                <button class="btn btn-sm" onClick={actions.replayOnboarding}>Replay Tour</button>
+              </div>
             </div>
           </div>
         </div>

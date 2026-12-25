@@ -1,33 +1,22 @@
 {
   "_what": "The ten checkpoint enemies of docs/DESIGN.md 7.1 and 9.1-9.3, as reviewable data.",
-
   "_why_json_and_not_tres": [
     "docs/DESIGN.md 17.2 asks for .tres definitions for relics, reagents AND enemies, so unlike content/rules.json this file IS a compile source: tools/author_content.gd is expected to emit content/enemies/*.tres from it, exactly as it does for content/relics.json, and the game loads the .tres.",
     "The .tres files are not authored by hand for the same reason the relics' are not: a hand-edited .tres drifts from its reviewable source and nothing catches it. Regeneration must be byte-identical, verified by regenerating and diffing, so a recompile is a no-op in the diff."
   ],
-
   "_two_index_bases_and_why": [
     "THIS FILE DELIBERATELY USES TWO NUMBERING BASES. Stating that at the top is cheaper than the off-by-one it otherwise causes, and the compiler must handle each separately.",
     "`checkpoint` IS ZERO-BASED (0..9). It is an index into Sim.CHECKPOINT_HP / _WICKS / _WARD_COLUMNS / _SILT_CAP / _BOARD_ROWS, which core/enemy.gd's `from_checkpoint(index)` subscripts directly, and into Sim.RULE_FIRST_CHECKPOINT_INDEX, whose own comment reads 'Checkpoint 5 is index 4'. A roster keyed to a code array is keyed in that array's base or the compiler is a subtraction waiting to be forgotten. Prose in `text`, `opening` and `design_intent` still says 'checkpoint 5' where it quotes the design, because that is the design's own numbering and a quotation is not renumbered.",
     "`ward_opening` IS ONE-BASED (1..7). It is read against docs/DESIGN.md prose, which numbers columns from one throughout - 2.3 states THE ANTIPHON wards 'columns 2 and 5' and 9.2's Narrow Gate mutes 'Columns 1 and 7' - and this file must be reviewable against those sentences without a mental offset. core/enemy.gd's `ward` is 0-indexed over range(Sim.COLUMNS), and core/rules.gd already performs this exact translation in the other direction: NARROW_GATE_COLUMNS is `[0, 6]` for the design's columns 1 and 7. THE COMPILER MUST SUBTRACT ONE HERE AND NOT ON `checkpoint`. That asymmetry is the single most likely defect in this file and the enemy gate must assert it in both directions rather than trusting it."
   ],
-
   "_rule_refs_are_enum_strings_not_ids": "`rule`, `rule_vigil2` and `rule_pool` name Rules by the UPPERCASE `enum` string of content/rules.json, never by its lowercase `id`. The enum string is the vocabulary that is actually frozen: it is `Sim.RULE_NAMES`, it is the order of `enum Rule`, and core/constants.gd's comment on that enum says 'Never renumber: `Enemy.rule` is serialised into the state hash and into a Wake, so a reordering would silently reassign every recorded fight.' Keying on it makes the compile a one-step `RULE_NAMES.find(s)` against the thing that is version-frozen, rather than a two-step hop through a slug that carries no such promise. It also matches content/relics.json, which is uppercase for `sign`, `thirst`, `tags` and `op`.",
-
   "_hp_is_not_authored_here_twice": "`hp` repeats Sim.CHECKPOINT_HP, and `wicks`, `ward_columns`, `silt_cap` and `board_rows` repeat their own Sim tables. They are restated per enemy so this file reads as a roster rather than as an index into four parallel arrays - but the gate must assert they AGREE with core/constants.gd rather than accepting them, or this file becomes a second source of truth for the difficulty curve. docs/DESIGN.md 7.2 is the origin of all five tables.",
-
   "_ghost_slots": "The design's checkpoints 3, 6 and 9 - indices 2, 5 and 8 here - are GHOST slots (docs/DESIGN.md 7.1). Per 8.3 a ghost encounter takes its HP TOTAL FROM THE STANDARD CURVE and derives its Ward from the Wake's most-occupied columns and its Rule from the Wake's dominant tag. So the authored entry at a ghost slot is not dead content: its `hp`, `wicks` and identity always stand, and its `ward_opening` and `rule` are the SHADE fallback used when no Wake exists. `ghost_slot: true` marks the three.",
-
   "_rules_begin_at_index_4": "docs/DESIGN.md 12.2 switches enemy Rules on at the design's CP5 - index 4 - and 7.5 Vigil II moves that to CP3, index 2. core/constants.gd agrees and pins it: `RULE_FIRST_CHECKPOINT_INDEX: int = 4`. All twenty entries in content/rules.json carry `earliest_checkpoint: 4`. So `rule` is null for indices 0-3, and `rule_vigil2` carries what indices 2 and 3 gain under Vigil II+. Indices 0 and 1 never carry a Rule at any Vigil - the onboarding schedule has not introduced silt, Ward, Fervour, the Anchor or Kindle by then, and a Rule that modifies a system the player has not met is noise, not difficulty.",
-
   "_rule_pool_covers_all_twenty": "`rule_pool` is the set of Rules thematically legal for this enemy; harder Vigils and re-runs draw from it, and `rule` is the Vigil-I default (always a member of its own pool). The eight pools PARTITION all twenty Rules of content/rules.json - every Rule is reachable by some enemy, and the gate asserts that union rather than the partition, so a later pass may overlap pools without breaking it. An unreachable Rule is authored content that no player can ever see, which is the enemy-side twin of the dead-relic gate (docs/DESIGN.md 16.3 gate 10).",
-
   "_ward_period": "Default 3, from Sim.WARD_SHIFT_PERIOD and docs/DESIGN.md 9.1 ('it shifts every 3 turns with a one-turn telegraph'). The only thing that changes it is THE MIRROR, which core/rules.gd sets to 1 at apply() time rather than reading from here. It is restated per enemy anyway so the roster shows the whole encounter, and the gate must assert that a stored `ward_period` never contradicts the enemy's own Rule.",
-
   "_telegraph": "docs/DESIGN.md 9.3, three tiers, all visual, all ONE TURN AHEAD. `ward_preview` is the 30% opacity hatch on the destination columns and is on whenever the enemy wards at all. `rule_tick` is the amber brass-lip glow with the counting numeral and is on ONLY for Rules whose content/rules.json `tick` is not 'none' - a countdown on a static Rule is a lie about there being something to count. `ghost_charge` shows the ghost's own relic charge bars under yours and is on only at ghost slots.",
-
   "_telegraph_rule_tick_is_derived": "`rule_tick` is stated per enemy for reviewability but it is DERIVED, not authored: it is true exactly when the ACTIVE Rule's `tick` in content/rules.json is not 'none', and only three of the twenty tick at all (ANTIPHON, BLIGHT, RUST). The stored value therefore describes the Vigil-I default in `rule` and nothing else. Whenever the active Rule is overridden - a Vigil-II pull-forward, a `rule_pool` draw, or a Wake's tag-derived Rule under 8.3 - the compiler must RECOMPUTE it rather than carry this field through. The Brass Revenant is the worked case: its default GRINDING_MILL is static so `rule_tick` is false, but RUST sits in its pool and ticks, so a pool draw flips it.",
-
   "enemies": [
     {
       "id": "rushlight",
@@ -44,9 +33,13 @@
       "rule": null,
       "rule_vigil2": null,
       "rule_pool": [],
-      "telegraph": { "ward_preview": false, "rule_tick": false, "ghost_charge": false },
-      "text": "A single reed floating in fat, burning at the speed the fat allows. It wards nothing and forbids nothing. Everything that kills you here you did to yourself.",
-      "opening": "The Rushlight does not defend. It only burns down beside you.",
+      "telegraph": {
+        "ward_preview": false,
+        "rule_tick": false,
+        "ghost_charge": false
+      },
+      "text": "No Ward, no special rules. A clean opening fight to test your starting circuit.",
+      "opening": "The Rushlight flickers quietly. No Ward—burn it down fast.",
       "design_intent": "Ninety seconds, seven live concepts, no eighth. The onboarding schedule (docs/DESIGN.md 12.2) disables silt, Ward, Fervour, the Anchor, Kindle, Rules and depth bands here, so this enemy is deliberately a wall with a number on it. Its whole job is to let the Acolyte circuit fire and overflow on camera before anything else is introduced."
     },
     {
@@ -64,9 +57,13 @@
       "rule": null,
       "rule_vigil2": null,
       "rule_pool": [],
-      "telegraph": { "ward_preview": false, "rule_tick": false, "ghost_charge": false },
-      "text": "Keeper of a store of tallow it will not spend. It has no ward and no sentence, and it is twice the wall the Rushlight was, which is the only thing it teaches.",
-      "opening": "The Warden counts its tallow and does not look up.",
+      "telegraph": {
+        "ward_preview": false,
+        "rule_tick": false,
+        "ghost_charge": false
+      },
+      "text": "Double the HP of the Rushlight, still unwarded. Rewards steady relic chains.",
+      "opening": "The Tallow Warden stands heavy and unguarded.",
       "design_intent": "The board grows to 7x8 and the next-3 queue and the Anchor arrive here (docs/DESIGN.md 12.2). Still no Ward and still no Rule, because the Anchor's one-time freeze-frame is the lesson of this fight and a warded column competing for that attention would cost the callout its meaning."
     },
     {
@@ -76,17 +73,27 @@
       "hp": 150,
       "wicks": 16,
       "ward_columns": 1,
-      "ward_opening": [4],
+      "ward_opening": [
+        4
+      ],
       "ward_period": 3,
       "silt_cap": 1,
       "board_rows": 8,
       "ghost_slot": true,
       "rule": null,
       "rule_vigil2": "SEALED_CHOIR",
-      "rule_pool": ["SEALED_CHOIR", "NARROW_GATE", "SHALLOW_BED"],
-      "telegraph": { "ward_preview": true, "rule_tick": false, "ghost_charge": true },
-      "text": "The first shape the game shows you that was once somebody's run. It wards one column and it wards the middle one, so the lesson is not 'avoid the hatch' but 'the hatch is where you wanted to be'.",
-      "opening": "Something that packed a shelf like yours is standing in column 4.",
+      "rule_pool": [
+        "SEALED_CHOIR",
+        "NARROW_GATE",
+        "SHALLOW_BED"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": false,
+        "ghost_charge": true
+      },
+      "text": "Wards the center column (Col 4), halving normal damage there unless you use Iron or match around it.",
+      "opening": "A Pale Wake blocks Column 4 with a brass Ward.",
       "design_intent": "First Ward, first silt cap, first ghost slot. Opening ward is pinned to column 4 rather than rolled, because column 4 is where the Acolyte kit's entire circuit lives (docs/DESIGN.md 12.1) and a first Ward that lands anywhere else teaches nothing on the turn it appears. Subsequent shifts roll normally. With no Wake stored this is a SHADE; with one it is a ghost and 8.3 overrides ward and rule from the Wake."
     },
     {
@@ -96,17 +103,28 @@
       "hp": 260,
       "wicks": 16,
       "ward_columns": 2,
-      "ward_opening": [3, 6],
+      "ward_opening": [
+        3,
+        6
+      ],
       "ward_period": 3,
       "silt_cap": 1,
       "board_rows": 8,
       "ghost_slot": false,
       "rule": null,
       "rule_vigil2": "DRY_FONT",
-      "rule_pool": ["DRY_FONT", "TALLY_TAX", "SIGHTLESS"],
-      "telegraph": { "ward_preview": true, "rule_tick": false, "ghost_charge": false },
-      "text": "It files what is left of you by column. Two wards, split wide enough that no single relic footprint can straddle both and no packing answers both at once.",
-      "opening": "The Clerk has already ruled two columns and is waiting to see what you do about it.",
+      "rule_pool": [
+        "DRY_FONT",
+        "TALLY_TAX",
+        "SIGHTLESS"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": false,
+        "ghost_charge": false
+      },
+      "text": "Wards two wide-apart columns, forcing you to pivot matches or bring Iron pierce.",
+      "opening": "The Clerk seals two columns with shifting Wards.",
       "design_intent": "Kindle is introduced at this checkpoint, so the fight must leave room for the first growth freeze-frame and must not also be the fight that introduces Rules. Wards at 3 and 6 are three apart deliberately: a 3-wide WIDE relic can cover one or the other, never both, which is the first time the shelf's shape and the enemy's shape are in direct conversation."
     },
     {
@@ -116,17 +134,28 @@
       "hp": 430,
       "wicks": 16,
       "ward_columns": 2,
-      "ward_opening": [2, 5],
+      "ward_opening": [
+        2,
+        5
+      ],
       "ward_period": 3,
       "silt_cap": 2,
       "board_rows": 8,
       "ghost_slot": false,
       "rule": "ANTIPHON",
       "rule_vigil2": "ANTIPHON",
-      "rule_pool": ["ANTIPHON", "BLIGHT", "CHOKE"],
-      "telegraph": { "ward_preview": true, "rule_tick": true, "ghost_charge": false },
-      "text": "Call and response, and it always gets the response. Every other turn it answers your deepest column by making it deeper.",
-      "opening": "The Antiphon wards columns 2 and 5, and on turn 3 it will begin to answer.",
+      "rule_pool": [
+        "ANTIPHON",
+        "BLIGHT",
+        "CHOKE"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": true,
+        "ghost_charge": false
+      },
+      "text": "Adds Sediment to your most crowded column every other turn starting Turn 3.",
+      "opening": "The Antiphon wards Columns 2 & 5 and builds Sediment from Turn 3.",
       "design_intent": "THIS ENEMY IS PINNED BY SPECIFICATION, NOT AUTHORED. docs/DESIGN.md 2.3 is a full worked example of this exact encounter and states every number here verbatim: 'THE ANTIPHON. HP 430. WARD on columns 2 and 5 ... Candle: 16 wicks.' The ward_opening is fixed rather than rolled for that reason - 2.3 is the document's own regression test and tests/ already asserts the numbered claims in it. Changing any field on this entry silently invalidates the worked example."
     },
     {
@@ -136,17 +165,28 @@
       "hp": 670,
       "wicks": 18,
       "ward_columns": 2,
-      "ward_opening": [1, 7],
+      "ward_opening": [
+        1,
+        7
+      ],
       "ward_period": 3,
       "silt_cap": 2,
       "board_rows": 8,
       "ghost_slot": true,
       "rule": "GRINDING_MILL",
       "rule_vigil2": "GRINDING_MILL",
-      "rule_pool": ["GRINDING_MILL", "COLD_FORGE", "RUST"],
-      "telegraph": { "ward_preview": true, "rule_tick": false, "ghost_charge": true },
-      "text": "It came back as its own fittings. Sediment compacts a quarter faster against it, and it holds both edges of the board so the compaction happens where you are already crowded.",
-      "opening": "The Revenant holds both edges. Your grains will set faster than you can shovel them.",
+      "rule_pool": [
+        "GRINDING_MILL",
+        "COLD_FORGE",
+        "RUST"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": false,
+        "ghost_charge": true
+      },
+      "text": "Wards both outer edges and compacts Sediment into Silt at 3 grains instead of 4.",
+      "opening": "The Brass Revenant locks the edges and speeds up Silt.",
       "design_intent": "Clearing checkpoint 6 is what writes a WAKE (docs/DESIGN.md 8.1), so this is the last fight before the player becomes ghost material and the first that should feel like a build check rather than a damage check. Its default Rule is drawn to match 8.3's IRON derivation ('IRON -> sediment compacts at 3 grains instead of 4'), so the SHADE fallback and a real IRON-dominant ghost present the same sentence and the slot reads consistently either way."
     },
     {
@@ -156,17 +196,28 @@
       "hp": 990,
       "wicks": 18,
       "ward_columns": 3,
-      "ward_opening": [2, 4, 6],
+      "ward_opening": [
+        2,
+        4,
+        6
+      ],
       "ward_period": 3,
       "silt_cap": 3,
       "board_rows": 8,
       "ghost_slot": false,
       "rule": "WEIGHT",
       "rule_vigil2": "WEIGHT",
-      "rule_pool": ["WEIGHT", "THIN_AIR"],
-      "telegraph": { "ward_preview": true, "rule_tick": false, "ghost_charge": false },
-      "text": "It weighs what you built and charges you for the mass. Everything with three or more cells costs two more to fire, and it wards every other column so the small things you would rather lean on have half a board to work in.",
-      "opening": "The Assay taxes size. Three cells or more and the threshold moves.",
+      "rule_pool": [
+        "WEIGHT",
+        "THIN_AIR"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": false,
+        "ghost_charge": false
+      },
+      "text": "Relics with 3+ cells need +2 extra charge to fire, and every other column is Warded.",
+      "opening": "The Marrow Assay taxes large relics (+2 charge cost).",
       "design_intent": "The first fight that punishes the thing the player has spent three shops learning to want. By the design's CP7 a shelf is mostly large footprints - Kindle has been growing them since CP4 - and The Weight makes that mass expensive without making it useless. Alternating wards 2/4/6 are the widest possible 3-column spread, so no contiguous 3-wide relic escapes and the answer is genuinely to repack rather than to slide."
     },
     {
@@ -176,17 +227,28 @@
       "hp": 1400,
       "wicks": 18,
       "ward_columns": 3,
-      "ward_opening": [3, 4, 5],
+      "ward_opening": [
+        3,
+        4,
+        5
+      ],
       "ward_period": 3,
       "silt_cap": 3,
       "board_rows": 8,
       "ghost_slot": false,
       "rule": "STONE_MOUTH",
       "rule_vigil2": "STONE_MOUTH",
-      "rule_pool": ["STONE_MOUTH", "REVERSAL"],
-      "telegraph": { "ward_preview": true, "rule_tick": false, "ghost_charge": false },
-      "text": "A box built to hold one bone, warding the three columns at the centre of the board and paying nothing at all to anything sitting shallow.",
-      "opening": "The Reliquary seals the middle three. Nothing shallow will be paid.",
+      "rule_pool": [
+        "STONE_MOUTH",
+        "REVERSAL"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": false,
+        "ghost_charge": false
+      },
+      "text": "Wards the middle three columns and blocks top-row (S1–S2) relics from charging.",
+      "opening": "The Reliquary seals the center—rely on deeper shelf rows.",
       "design_intent": "The Stone Mouth makes band-1 maws worthless, which turns every depth purchase the player did or did not make at Shop 3 into the deciding fact of the fight (docs/DESIGN.md 9.2 names this explicitly). Wards 3/4/5 are contiguous and central - the exact opposite of the Assay's spread - so the two consecutive checkpoints ask opposite packing questions and a single shelf shape cannot answer both."
     },
     {
@@ -196,17 +258,28 @@
       "hp": 1940,
       "wicks": 18,
       "ward_columns": 3,
-      "ward_opening": [1, 4, 7],
+      "ward_opening": [
+        1,
+        4,
+        7
+      ],
       "ward_period": 3,
       "silt_cap": 4,
       "board_rows": 8,
       "ghost_slot": true,
       "rule": "FEVER",
       "rule_vigil2": "FEVER",
-      "rule_pool": ["FEVER", "LONG_FAST"],
-      "telegraph": { "ward_preview": true, "rule_tick": false, "ghost_charge": true },
-      "text": "Nine runs deep and still packing. It caps the multiplier that the last four checkpoints taught you to lean on, and it wards both edges and the middle at once.",
-      "opening": "The Shade caps Fervour at +0.20. Whatever you multiplied, multiply it less.",
+      "rule_pool": [
+        "FEVER",
+        "LONG_FAST"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": false,
+        "ghost_charge": true
+      },
+      "text": "Caps Fervour multiplier at +0.20 and wards both edges plus the center.",
+      "opening": "The Ninefold Shade caps Fervour at +0.20.",
       "design_intent": "The last ghost slot and the last fight before the boss. Its default Rule matches 8.3's BLOOD derivation ('BLOOD -> Fervour caps at +0.20 this fight'), so like the Revenant the SHADE fallback and a real ghost say the same sentence. Fervour is the only one of the four damage sources that is multiplicative, so capping it at the ninth checkpoint is the sharpest possible test of whether the other three were actually built."
     },
     {
@@ -216,17 +289,28 @@
       "hp": 2600,
       "wicks": 18,
       "ward_columns": 3,
-      "ward_opening": [2, 3, 6],
+      "ward_opening": [
+        2,
+        3,
+        6
+      ],
       "ward_period": 3,
       "silt_cap": 4,
       "board_rows": 8,
       "ghost_slot": false,
       "rule": "EVEN_HAND",
       "rule_vigil2": "EVEN_HAND",
-      "rule_pool": ["EVEN_HAND", "MIRROR"],
-      "telegraph": { "ward_preview": true, "rule_tick": false, "ghost_charge": false },
-      "text": "The rim that holds the stone. It takes the Anchor away and gives nothing back, and every mote falls into the column it was born in.",
-      "opening": "The Bezel disables the Anchor. Motes fall where they fall.",
+      "rule_pool": [
+        "EVEN_HAND",
+        "MIRROR"
+      ],
+      "telegraph": {
+        "ward_preview": true,
+        "rule_tick": false,
+        "ghost_charge": false
+      },
+      "text": "Final boss: disables Anchor redirects so every cleared tile drops straight down its own column.",
+      "opening": "The Bezel disables Anchor redirects. Every column stands on its own.",
       "design_intent": "The Even Hand deletes the single lever that lets a player redirect overflow with no randomness (docs/DESIGN.md 3.5, 9.2: 'deletes the Anchor lever and makes vertical concentration king'). That is the correct final exam for this game specifically: the Anchor is the skill expression the whole board teaches, so the boss is the fight where the shelf has to be right without it. The name closes the title - Bezel and Bone - and it is the only enemy whose Rule is a subtraction from the player's own agency rather than a change to the physics."
     }
   ]

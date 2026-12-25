@@ -15,8 +15,8 @@
       "id": "antiphon",
       "enum": "ANTIPHON",
       "name": "The Antiphon",
-      "text": "At the start of turns 3, 5, 7… add 1 sediment grain to the column with the most.",
-      "counter": "Spread the intake. The Antiphon compounds only where you have already committed, so a shelf with one deep spine feeds it every other turn and a shelf with four shallow mouths starves it.",
+      "text": "Turns 3, 5, 7…: +1 Sediment in your fullest column.",
+      "counter": "Spread relics across multiple columns instead of stacking one.",
       "binds": [
         "shelf.sediment"
       ],
@@ -27,8 +27,8 @@
       "id": "sealed_choir",
       "enum": "SEALED_CHOIR",
       "name": "The Sealed Choir",
-      "text": "Salt motes do not scour silt this fight (they still scour sediment).",
-      "counter": "Shallow packing becomes mandatory. Salt is still your shovel against grains, but it can no longer dig you out of a silt line, so anything sitting in the bottom two rows is a relic you have already lost.",
+      "text": "Salt tiles clear Sediment, but cannot clear Silt this fight.",
+      "counter": "Keep key relics in upper rows so Silt can't drown them.",
       "binds": [
         "shelf.salt_scours_silt"
       ],
@@ -39,8 +39,8 @@
       "id": "dry_font",
       "enum": "DRY_FONT",
       "name": "The Dry Font",
-      "text": "Wax refunds are halved (4-match +0, 5-match +1).",
-      "counter": "Stop paying for tempo you will not be refunded. The Dry Font turns the Candle back into a hard budget, so a wax engine that was buying its own turns is now just a slow relic and the fight wants raw tally.",
+      "text": "Wax Candle refunds are halved (4-match +0, 5-match +1).",
+      "counter": "Focus on raw damage instead of stalling for extra turns.",
       "binds": [
         "enemy.wax_refund_scale"
       ],
@@ -51,8 +51,8 @@
       "id": "narrow_gate",
       "enum": "NARROW_GATE",
       "name": "The Narrow Gate",
-      "text": "Columns 1 and 7 deliver no motes; matches there pay nothing.",
-      "counter": "Repack inward. Five live columns is the tightest board the game ever gives you, and a WIDE relic spanning a muted edge is paying its whole footprint for a mouth that will never drink.",
+      "text": "Columns 1 and 7 drop no tiles into the shelf.",
+      "counter": "Pack your relics into the middle five columns (Cols 2–6).",
       "binds": [
         "board.muted_columns"
       ],
@@ -63,8 +63,8 @@
       "id": "grinding_mill",
       "enum": "GRINDING_MILL",
       "name": "The Grinding Mill",
-      "text": "Sediment compacts at 3 grains instead of 4.",
-      "counter": "Your mis-routing budget drops by a quarter. Every rejected mote is now three-quarters of a silt row rather than half of one, so the fight rewards a shelf that can actually drink what its own Breath delivers.",
+      "text": "Sediment compacts into Silt at 3 grains instead of 4.",
+      "counter": "Match Salt or avoid overflowing unwanted tiles into your shelf.",
       "binds": [
         "shelf.grains_per_silt"
       ],
@@ -75,8 +75,8 @@
       "id": "cold_forge",
       "enum": "COLD_FORGE",
       "name": "The Cold Forge",
-      "text": "Iron does not pierce Ward this fight.",
-      "counter": "Attack the unwarded columns. The iron line's whole premise is that it ignores where the Ward sits; without it, the hatch is a real wall again and the Ward's three-turn shift is the only opening.",
+      "text": "Iron damage does not pierce Ward this fight.",
+      "counter": "Match in unwarded columns and watch where the Ward shifts next.",
       "binds": [
         "enemy.iron_pierces"
       ],
@@ -87,8 +87,8 @@
       "id": "shallow_bed",
       "enum": "SHALLOW_BED",
       "name": "The Shallow Bed",
-      "text": "Depth band 3 counts as band 2.",
-      "counter": "The bottom two rows lose a third of their charge and keep all of their drowning risk. A run that bought S5 and S6 is holding the worst cells on the shelf, and the answer is to move the engine up rather than to dig further.",
+      "text": "Rows S5–S6 grant ×2 charge instead of ×3.",
+      "counter": "Move your best relics up to S3–S4 to avoid deep Silt risk.",
       "binds": [
         "shelf.band_3_counts_as_2"
       ],
@@ -99,8 +99,8 @@
       "id": "fever",
       "enum": "FEVER",
       "name": "The Fever",
-      "text": "Fervour is capped at +0.20 this fight.",
-      "counter": "Multiplication stops being the plan. Blood is back to being a valve rather than a strategy, and the fight is won by the number inside the multiply instead of by the multiply.",
+      "text": "Fervour damage multiplier is capped at +0.20.",
+      "counter": "Lean on flat damage and Temper rather than Blood multipliers.",
       "binds": [
         "enemy.fervour_cap"
       ],
@@ -111,8 +111,8 @@
       "id": "weight",
       "enum": "WEIGHT",
       "name": "The Weight",
-      "text": "Every relic with 3+ footprint cells has threshold +2.",
-      "counter": "Small is suddenly efficient. The Weight taxes exactly the relics a packing game trains you to want, and a shelf of 1x1 and 1x2 pieces pays none of it - as does a GROWING relic you decline to let grow.",
+      "text": "Relics with 3+ cells need +2 extra charge to fire.",
+      "counter": "Small 1×1 and 1×2 relics fire much faster here.",
       "binds": [
         "shelf.threshold_delta_large"
       ],
@@ -123,8 +123,8 @@
       "id": "blight",
       "enum": "BLIGHT",
       "name": "The Blight",
-      "text": "On turn 6 and every 4th turn after, silt +1 in the deepest occupied column.",
-      "counter": "It targets your deepest column by name, so depth is a liability you chose. Keep salt live in whichever column holds your spine, or accept that the spine has about ten turns before it drowns.",
+      "text": "Turn 6 and every 4 turns after: +1 Silt in your deepest column.",
+      "counter": "Keep Salt ready in your deepest column or pack shallower.",
       "binds": [
         "shelf.silt"
       ],
@@ -135,8 +135,8 @@
       "id": "choke",
       "enum": "CHOKE",
       "name": "The Choke",
-      "text": "HOLLOW relics do not transform this fight.",
-      "counter": "The plumbing is dead weight - worthless alone is the HOLLOW bargain, and this fight collects on it. Every hollow cell is a cell that no longer converts, so unpack them and let the column feed whatever is beneath directly.",
+      "text": "Hollow relics do not convert falling tiles this fight.",
+      "counter": "Feed your damage relics directly instead of through Hollow sleeves.",
       "binds": [
         "shelf.hollow_transforms"
       ],
@@ -147,8 +147,8 @@
       "id": "even_hand",
       "enum": "EVEN_HAND",
       "name": "The Even Hand",
-      "text": "The Anchor rule is disabled; all motes fall into their own columns.",
-      "counter": "Vertical concentration is king. Without the Anchor you cannot redirect a long match's overflow, so the only way to feed a deep mouth is to match in the column it actually sits under.",
+      "text": "Anchor redirects are off—every tile drops straight down its own column.",
+      "counter": "Match directly above the relics you want to charge.",
       "binds": [
         "board.anchor_enabled"
       ],
@@ -159,8 +159,8 @@
       "id": "rust",
       "enum": "RUST",
       "name": "The Rust",
-      "text": "Temper decays 1 per turn (floor 0).",
-      "counter": "Temper stops being a bank and becomes a burst. Iron delivered to one address over five turns now nets almost nothing, so the iron line has to spend on the turn it earns.",
+      "text": "Temper drops by 1 each turn (min 0).",
+      "counter": "Trigger your big Temper burst on the same turn you build it.",
       "binds": [
         "shelf.temper_decay_per_turn"
       ],
@@ -172,7 +172,7 @@
       "enum": "THIN_AIR",
       "name": "The Thin Air",
       "text": "Cascade multiplier caps at ×3.",
-      "counter": "Setting up one enormous fall no longer pays for the turns it cost. Half the cascade ceiling means the fight belongs to steady four-matches rather than to the held breath.",
+      "counter": "Go for reliable 4-matches and steady relic triggers.",
       "binds": [
         "board.cascade_cap"
       ],
@@ -183,8 +183,8 @@
       "id": "long_fast",
       "enum": "LONG_FAST",
       "name": "The Long Fast",
-      "text": "Blood grants no Fervour; it still grants 1 charge.",
-      "counter": "Blood is reduced to exactly what it was designed to be underneath - the worst charge rate in the game and a floor against a mis-wired bag. Any build whose multiplier came from drinking blood is now a build with no multiplier.",
+      "text": "Blood tiles grant charge, but no Fervour multiplier.",
+      "counter": "Win with base damage, Temper, and depth multipliers.",
       "binds": [
         "encounter.blood_grants_fervour"
       ],
@@ -195,8 +195,8 @@
       "id": "stone_mouth",
       "enum": "STONE_MOUTH",
       "name": "The Stone Mouth",
-      "text": "Band-1 maws grant 0 charge this fight.",
-      "counter": "Depth purchases become load-bearing rather than optional. A shelf whose mouths all sit under the brass lip cannot charge at all, and the two rows a cautious run refused to buy are the two rows this fight is fought in.",
+      "text": "Top-row relics (S1–S2) gain 0 charge this fight.",
+      "counter": "Place your core relics in Row S3 or deeper.",
       "binds": [
         "shelf.band_1_grants_zero"
       ],
@@ -207,8 +207,8 @@
       "id": "reversal",
       "enum": "REVERSAL",
       "name": "The Reversal",
-      "text": "Growing relics wane and waning relics grow.",
-      "counter": "Every kindle decision inverts. The GROWING engine you packed loose room around now sheds into that room and is eventually consumed; the WANING fuse you meant to detonate instead swells and cracks against the walls you left it.",
+      "text": "Growing relics shrink, and shrinking relics grow.",
+      "counter": "Leave space around shrinking relics and watch your layout.",
       "binds": [
         "shelf.kindle_reversed"
       ],
@@ -219,8 +219,8 @@
       "id": "tally_tax",
       "enum": "TALLY_TAX",
       "name": "The Tally Tax",
-      "text": "The first 4 tally each turn is discarded.",
-      "counter": "It taxes turns, not damage, so a shelf that fires four relics for 3 each loses most of the turn and one that fires once for 12 loses a third. Concentrate, and stop paying the toll five times.",
+      "text": "The first 4 damage each turn is blocked.",
+      "counter": "Fire fewer, bigger hits instead of tiny pings.",
       "binds": [
         "enemy.tally_tax"
       ],
@@ -231,8 +231,8 @@
       "id": "sightless",
       "enum": "SIGHTLESS",
       "name": "The Sightless",
-      "text": "The next-3 queue shows only the next 1.",
-      "counter": "Planning collapses to one turn, so the shelf has to be robust rather than clever. A circuit that only closes on a specific two-turn sequence is a circuit you can no longer see coming.",
+      "text": "The tile queue only previews 1 tile ahead.",
+      "counter": "Favor flexible circuits that don't rely on exact future drops.",
       "binds": [
         "board.queue_length"
       ],
@@ -243,8 +243,8 @@
       "id": "mirror",
       "enum": "MIRROR",
       "name": "The Mirror",
-      "text": "Ward columns shift every turn instead of every 3.",
-      "counter": "You can still read the telegraph, but you can never bank on it. Piercing tally and a WIDE spread both answer this; a single tall spine aimed at one unwarded column does not.",
+      "text": "Warded columns shift every turn instead of every 3.",
+      "counter": "Use Iron pierce or spread relics across wide columns.",
       "binds": [
         "enemy.ward_period"
       ],

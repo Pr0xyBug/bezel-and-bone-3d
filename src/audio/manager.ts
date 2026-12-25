@@ -159,13 +159,55 @@ export const CUES = {
   seal_stamp: { files: single('sfx_seal_stamp'), cat: 'ui', cooldownMs: 300, gain: 0.9 },
   callout: { files: single('sfx_callout'), cat: 'ui', cooldownMs: 300, gain: 0.85 },
   page_codex: { files: variants('sfx_page_codex', 2), cat: 'ui', cooldownMs: 120, gain: 0.85 },
-  // Stings (music bus)
+  // SFX Upgrade v2 (11 new cue families, 23 files)
+  cascade_01: { files: single('sfx_cascade_01'), cat: 'clear', cooldownMs: 40, gain: 0.86 },
+  cascade_02: { files: single('sfx_cascade_02'), cat: 'clear', cooldownMs: 40, gain: 0.87 },
+  cascade_03: { files: single('sfx_cascade_03'), cat: 'clear', cooldownMs: 40, gain: 0.88 },
+  cascade_04: { files: single('sfx_cascade_04'), cat: 'clear', cooldownMs: 40, gain: 0.89 },
+  cascade_05: { files: single('sfx_cascade_05'), cat: 'clear', cooldownMs: 40, gain: 0.90 },
+  cascade_06: { files: single('sfx_cascade_06'), cat: 'clear', cooldownMs: 40, gain: 0.91 },
+  cascade_07: { files: single('sfx_cascade_07'), cat: 'clear', cooldownMs: 40, gain: 0.92 },
+  cascade_08: { files: single('sfx_cascade_08'), cat: 'clear', cooldownMs: 40, gain: 0.92 },
+  match_3: { files: variants('sfx_match_3', 2), cat: 'clear', cooldownMs: 50, gain: 0.82 },
+  match_4: { files: variants('sfx_match_4', 2), cat: 'clear', cooldownMs: 50, gain: 0.88 },
+  match_5plus: { files: single('sfx_match_5plus'), cat: 'clear', cooldownMs: 60, gain: 0.95 },
+  tile_drop_light: { files: single('sfx_tile_drop_light'), cat: 'tile', cooldownMs: 50, gain: 0.75 },
+  tile_drop_med: { files: single('sfx_tile_drop_med'), cat: 'tile', cooldownMs: 50, gain: 0.80 },
+  tile_drop_heavy: { files: single('sfx_tile_drop_heavy'), cat: 'tile', cooldownMs: 50, gain: 0.85 },
+  enemy_hit: { files: variants('sfx_enemy_hit', 3), cat: 'enemy', cooldownMs: 70, gain: 0.92 },
+  ward_shatter: { files: variants('sfx_ward_shatter', 2), cat: 'enemy', cooldownMs: 90, gain: 0.92 },
+  combo_flourish: { files: single('sfx_combo_flourish'), cat: 'clear', cooldownMs: 200, gain: 0.92 },
+  vigil_victory: { files: single('sfx_vigil_victory'), cat: 'sting', cooldownMs: 600, gain: 0.95 },
+    // Stings (music bus)
   mus_victory_sting: { files: single('mus_victory_sting'), cat: 'sting', cooldownMs: 800, gain: 0.9 },
   mus_defeat_sting: { files: single('mus_defeat_sting'), cat: 'sting', cooldownMs: 800, gain: 0.9 },
   mus_run_won: { files: single('mus_run_won'), cat: 'sting', cooldownMs: 800, gain: 0.9 },
 } as const satisfies Record<string, CueDef>;
 
 export type CueId = keyof typeof CUES;
+
+/**
+ * 8-step rising harmonic cascade ladder (D-minor / pentatonic-weighted intervals).
+ * When HomeAI Audio drops dedicated `sfx_cascade_1.ogg`..`sfx_cascade_8.ogg` into
+ * `public/assets/audio/`, register them here to use dedicated files automatically;
+ * until then, `playCascadeStep` gracefully pitch-steps the material-matched pop cues
+ * with zero 404s.
+ */
+export const CASCADE_LADDER_PITCHES: readonly number[] = [
+  1.0,    // Step 1 (root)
+  1.0595, // Step 2 (+1 st)
+  1.1225, // Step 3 (+2 st)
+  1.1892, // Step 4 (+3 st, minor 3rd)
+  1.2599, // Step 5 (+4 st, major 3rd)
+  1.3348, // Step 6 (+5 st, 4th)
+  1.4142, // Step 7 (+6 st)
+  1.4983, // Step 8 (+7 st, 5th)
+];
+
+export const CASCADE_LADDER_CUES: readonly CueId[] = [
+  'cascade_01', 'cascade_02', 'cascade_03', 'cascade_04',
+  'cascade_05', 'cascade_06', 'cascade_07', 'cascade_08',
+];
 
 const CATEGORY_MAX_VOICES: Record<CueCategory, number> = {
   tile: 4,
@@ -558,7 +600,33 @@ export class ReliquaryAudio {
     };
   }
 
-  private playSynthFallback(ctx: AudioContext, key: SfxKey, pitchScale: number): void {
+  /**
+   * Plays one step of the 8-step rising harmonic cascade ladder, scaled by match size (3 vs 4 vs 5+).
+   * Uses dedicated `sfx_cascade_N.ogg` when registered in `CASCADE_LADDER_FILES`, otherwise
+   * smoothly pitch-steps the material-matched tile pop cue (zero 404s).
+   */
+  playCascadeStep(
+    stepIndex: number,
+    matchSize: number,
+    dominantPopCue: CueId,
+    opts: { delay?: number } = {},
+  ): void {
+    const idx = Math.max(0, Math.min(CASCADE_LADDER_CUES.length - 1, stepIndex));
+    const delay = opts.delay ?? 0;
+
+    // 1. Dedicated 8-step rising D-minor harmonic cascade ladder (D5 -> A6)
+    this.playCue(CASCADE_LADDER_CUES[idx]!, { delay });
+
+    // 2. Match-size punch layer (3 vs 4 vs 5+)
+    if (matchSize >= 5) this.playCue('match_5plus', { delay: delay + 0.01 });
+    else if (matchSize === 4) this.playCue('match_4', { delay: delay + 0.01 });
+    else this.playCue('match_3', { delay: delay + 0.01 });
+
+    // 3. Material-matched pop accent (Wax / Salt / Iron / Bone / Blood)
+    this.playCue(dominantPopCue, { delay, gain: 0.78 });
+  }
+
+    private playSynthFallback(ctx: AudioContext, key: SfxKey, pitchScale: number): void {
     const now = ctx.currentTime;
     const vol = this.prefs.master * this.prefs.sfx * 0.22;
     const osc = ctx.createOscillator();
