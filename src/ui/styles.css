@@ -497,3 +497,167 @@ button, input, select {
   .title-h1 { font-size: 20px; }
   .title-sub { margin-bottom: 8px; font-size: 11px; }
 }
+
+/* ---- HomeAI Artist Phase 1 UI kit ---- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.title-overlay {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(20, 14, 10, 0.18) 0%, rgba(12, 8, 6, 0.62) 100%),
+    url('./pictures/ui/title_keyart.webp') center / cover no-repeat,
+    #120d0a;
+}
+@media (orientation: portrait) and (max-width: 700px) {
+  .title-overlay {
+    background:
+      radial-gradient(circle at 50% 42%, rgba(20, 14, 10, 0.18) 0%, rgba(12, 8, 6, 0.62) 100%),
+      url('./pictures/ui/title_keyart_portrait.webp') center / cover no-repeat,
+      #120d0a;
+  }
+}
+
+.title-logo {
+  display: block;
+  width: min(420px, 86%);
+  height: auto;
+  margin: 0 auto 2px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.65));
+}
+
+.title-card,
+.modal-card,
+.inspector-card {
+  border: 18px solid transparent;
+  border-image: url('./pictures/ui/ui_panel_brass.webp') 96 fill / 18px / 0 stretch;
+  border-radius: 0;
+  background: rgba(22, 16, 12, 0.92);
+}
+
+.setup-box,
+.offer-card {
+  border: 10px solid transparent;
+  border-image: url('./pictures/ui/ui_panel_vellum.webp') 72 fill / 10px / 0 stretch;
+  background: rgba(30, 22, 16, 0.55);
+}
+
+.btn {
+  border: 8px solid transparent;
+  border-image: url('./pictures/ui/ui_button.webp') 34 44 fill / 8px 12px / 0 stretch;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 10px;
+}
+.btn:hover:not(:disabled) {
+  border-image-source: url('./pictures/ui/ui_button_hover.webp');
+  background: transparent;
+}
+.btn:active:not(:disabled) {
+  border-image-source: url('./pictures/ui/ui_button_pressed.webp');
+}
+.btn-primary {
+  color: #1a1006;
+  font-weight: 700;
+  filter: brightness(1.18) saturate(1.15);
+}
+.btn-primary:hover:not(:disabled) { background: transparent; filter: brightness(1.3) saturate(1.2); }
+
+.hud-top {
+  border-bottom: 10px solid transparent;
+  border-image: url('./pictures/ui/ui_ledger_strip.webp') 30 60 fill / 10px 18px / 0 stretch;
+}
+
+.tile-icon { width: 16px; height: 16px; object-fit: contain; vertical-align: -3px; }
+.chip-icon { width: 16px; height: 16px; object-fit: contain; vertical-align: -3px; margin-right: 4px; }
+.tag-row { display: flex; gap: 3px; flex-wrap: wrap; margin: 2px 0 4px; }
+.tag-icon { width: 18px; height: 18px; object-fit: contain; }
+
+.enemy-portrait {
+  width: 38px;
+  height: 38px;
+  object-fit: cover;
+  border-radius: 50%;
+  border: 1px solid var(--brass);
+  vertical-align: middle;
+  margin-right: 6px;
+  background: #120d0a;
+}
+.collection-portrait {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--brass-dim);
+  margin-bottom: 4px;
+}
+
+.candle-meter {
+  position: relative;
+  display: inline-block;
+  width: 9px;
+  height: 22px;
+  margin-right: 4px;
+  vertical-align: middle;
+  background: url('./pictures/ui/ui_candle_meter.webp') center / contain no-repeat;
+  overflow: hidden;
+}
+.candle-meter-fill {
+  position: absolute;
+  left: 25%;
+  right: 25%;
+  bottom: 8%;
+  background: linear-gradient(180deg, #ffe6a3, #e0a23a);
+  opacity: 0.55;
+  border-radius: 2px;
+}
+
+.hud-enemy { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+@media (max-width: 520px) {
+  .title-logo { width: min(320px, 90%); }
+  .title-card { border-width: 12px; }
+}
+
+/* Vellum cards are light parchment: use dark ink so names and rules stay legible. */
+.setup-box, .offer-card { color: #2a1c10; }
+.offer-card .offer-name { color: #3a2410; }
+.offer-card .offer-desc { color: #4a3420; }
+.setup-box .setup-label { color: #5a3a14; }
+.setup-box .kit-desc { color: #4a3420; }
+.offer-card .btn:not(.btn-primary) { color: #f3e6cc; }
+
+@media (max-height: 440px) and (min-width: 521px) {
+  .title-overlay { align-items: flex-start; padding: 6px; }
+  .title-card { width: min(760px, 96vw); padding: 8px 18px; }
+  .title-logo { width: 250px; margin-bottom: 0; }
+  .title-eyebrow { font-size: 9px; }
+  .title-sub { display: none; }
+  .setup-grid { margin-bottom: 6px; gap: 8px; }
+  .title-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .title-actions .btn { width: 100%; }
+}
+@media (max-height: 440px) and (min-width: 521px) {
+  .title-card { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; align-items: center; }
+  .title-card > .title-logo, .title-card > .title-eyebrow, .title-card > .title-sub { grid-column: 1 / -1; }
+  .title-logo { width: 210px; }
+  .title-card .setup-grid { grid-column: 1 / -1; }
+  .title-card .toggle-row { grid-column: 1; margin: 0; }
+  .title-card .title-actions { grid-column: 2; }
+  .setup-box { padding: 4px 8px; }
+  .kit-desc { font-size: 10px; }
+}
+@media (max-height: 440px) and (min-width: 521px) {
+  .title-card { display: block; zoom: 0.7; width: min(720px, 92vw); }
+  .title-logo { width: 300px; }
+}
+@media (max-height: 440px) and (min-width: 521px) {
+  .title-overlay { overflow: hidden; }
+  .title-card { zoom: 0.56; max-height: none; overflow: visible; width: min(760px, 96vw); }
+}

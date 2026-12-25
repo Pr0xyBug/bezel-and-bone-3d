@@ -31,7 +31,7 @@ declare global {
         hasPreview: boolean;
         selectedRelicUid: number | null;
       };
-      getStats: () => { calls: number; triangles: number; fps: number; backend: string; loadedGlbs: string[] };
+      getStats: () => { calls: number; triangles: number; fps: number; backend: string; loadedGlbs: string[]; artReady?: boolean; artRequested?: boolean };
       startRun: (opts?: { mode?: GameMode; kitId?: string; vigil?: number; expandedRules?: boolean }) => void;
       openShop: () => void;
       openCollection: () => void;
@@ -40,6 +40,7 @@ declare global {
       commitBestSwap: () => boolean;
       selectFirstRelic: () => void;
       jumpCheckpoint: (cpIndex: number) => void;
+      ensureArt: () => Promise<boolean>;
     };
   }
 }
@@ -50,6 +51,7 @@ async function boot(): Promise<void> {
   warmDom([uiEl]);
 
   const audio = new ReliquaryAudio();
+  audio.setMusicMode('title');
   let run = new RunController({ mode: 'standard', seed: 424242 });
   let screen: ScreenMode = 'title';
   let selectedTile: { col: number; row: number } | null = null;
@@ -292,6 +294,7 @@ async function boot(): Promise<void> {
   });
 
   function sync(): void {
+    if (screen !== 'title' && screen !== 'collection') void scene.ensureArt();
     scene.syncState(run.encounter, selectedTile, selectedRelicUid, preview);
     render(
       h(App, {
@@ -326,6 +329,7 @@ async function boot(): Promise<void> {
       selectedRelicUid,
     }),
     getStats: () => scene.getStats(),
+    ensureArt: () => scene.ensureArt(),
     startRun: (opts) =>
       actions.startRun({
         mode: opts?.mode ?? 'standard',
@@ -355,7 +359,7 @@ async function boot(): Promise<void> {
       sync();
     },
     jumpCheckpoint: (cpIndex: number) => {
-      run.checkpointIndex = Math.max(0, cpIndex);
+      run.checkpointIndex = Math.max(0, cpIndex) - 1;
       run.proceedToNextCheckpoint();
       run.checkpointIndex = Math.max(0, cpIndex);
       screen = 'battle';

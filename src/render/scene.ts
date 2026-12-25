@@ -7,8 +7,11 @@ import type { Encounter, TurnOutcome } from '../sim/encounter';
 import type { FallPreview } from '../sim/preview';
 import { relicMaws, type RelicInstance } from '../sim/shelf';
 import { ModelLibrary } from './assets';
+import { ReliquaryArt, relicTagTint, type ArtHost } from './art';
 
-const CELL = 0.86;
+// HomeAI Artist convention: 1.0 unit = 1 cell. Cabinet root sits at y = 1.20 on the workbench tabletop.
+// Board row r centre: y = 8.40 + r. Shelf row r (S1 = row 0, top) centre: y = 6.90 - r. Columns: x = col - 3.
+const CELL = 1.0;
 const LIP_Y = 0.0;
 
 function colToX(col: number): number {
@@ -16,11 +19,11 @@ function colToX(col: number): number {
 }
 
 function boardRowToY(row: number): number {
-  return LIP_Y + 0.62 + row * CELL;
+  return 8.4 + row * CELL;
 }
 
 function shelfRowToY(row: number): number {
-  return LIP_Y - 0.64 - row * CELL;
+  return 6.9 - row * CELL;
 }
 
 async function shouldForceWebGL(): Promise<boolean> {
@@ -47,7 +50,7 @@ async function shouldForceWebGL(): Promise<boolean> {
 }
 
 interface FallingShard {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   startY: number;
   endY: number;
   x: number;
@@ -110,6 +113,13 @@ export class ReliquaryScene {
   private lastBoardRows = 8;
   private lastShelfRows = 3;
   private dummy = new THREE.Object3D();
+  private art: ReliquaryArt | null = null;
+  private artRequested = false;
+  private artReadyPromise: Promise<boolean> | null = null;
+  private fallbackObjects: THREE.Object3D[] = [];
+  private candleGroup = new THREE.Group();
+  private alcoveGroup = new THREE.Group();
+  private benchFallback: THREE.Object3D | null = null;
 
   private constructor(app: App, callbacks: SceneCallbacks) {
     this.app = app;
@@ -137,8 +147,54 @@ export class ReliquaryScene {
       far: 120,
     });
     app.scene.background = new THREE.Color('#130e0b');
-    app.scene.fog = new THREE.FogExp2('#130e0b', 0.018);
+    app.scene.fog = new THREE.FogExp2('#130e0b', 0.012);
+    app.renderer.toneMappingExposure = 1.28;
     return new ReliquaryScene(app, callbacks);
+  }
+
+  /** Loads HomeAI Artist GLBs on demand (kept off the Title screen to protect the Title budget). */
+  ensureArt(): Promise<boolean> {
+    if (this.artReadyPromise) return this.artReadyPromise;
+    this.artRequested = true;
+    this.artReadyPromise = (async () => {
+      const art = new ReliquaryArt(
+        {
+          root: this.rootGroup,
+          relicGroup: this.relicGroup,
+          shelfCellsGroup: this.shelfCellsGroup,
+          siltGroup: this.siltGroup,
+          wardGroup: this.wardGroup,
+          enemyGroup: this.enemyGroup,
+          shardGroup: this.shardGroup,
+          tileInstanced: this.tileInstanced,
+          fallbackCabinet: this.fallbackCabinet,
+          candleGroup: this.candleGroup,
+          alcoveGroup: this.alcoveGroup,
+          benchFallback: this.benchFallback,
+          candleFlame: this.candleFlame,
+          candleLight: this.candleLight,
+          ghostVeil: this.ghostVeil,
+        },
+        this.models,
+      );
+      try {
+        const ok = await art.load();
+        if (!ok) return false;
+        this.art = art;
+        if (this.currentEnc) {
+          this.syncState(this.currentEnc, this.selectedTile, this.selectedRelicUid, this.currentPreview);
+        }
+        return true;
+      } catch (err) {
+        console.warn('[art] integration failed, keeping procedural cabinet', err);
+        return false;
+      }
+    })();
+    return this.artReadyPromise;
+  }
+
+  isArtReady(): boolean {
+    return this.art?.ready ?? false;
   }
 
   getStats() {
@@ -149,6 +205,8 @@ export class ReliquaryScene {
       fps: Math.round(s.fps || this.lastFps),
       backend: s.backend,
       loadedGlbs: this.models.getLoadedGlbs(),
+      artReady: this.art?.ready ?? false,
+      artRequested: this.artRequested,
     };
   }
 
@@ -185,6 +243,7 @@ export class ReliquaryScene {
     const benchMat = new THREE.MeshStandardMaterial({ color: '#241812', roughness: 0.82, metalness: 0.08 });
     const bench = new THREE.Mesh(benchGeo, benchMat);
     bench.position.set(0, -6.4, -0.5);
+    this.benchFallback = bench;
     this.rootGroup.add(bench);
 
     // Subtle floating dust motes in candlelight
@@ -202,7 +261,10 @@ export class ReliquaryScene {
     this.rootGroup.add(this.dustPoints);
   }
 
+  private fallbackCabinet = new THREE.Group();
+
   private buildCabinet(): void {
+    this.rootGroup.add(this.fallbackCabinet);
     const oakMat = new THREE.MeshStandardMaterial({ color: '#332016', roughness: 0.72, metalness: 0.12 });
     const brassMat = new THREE.MeshStandardMaterial({ color: '#c89b4b', roughness: 0.32, metalness: 0.85 });
     const glassBackMat = new THREE.MeshStandardMaterial({
@@ -219,7 +281,7 @@ export class ReliquaryScene {
     // Upper stained-glass lattice backplate
     const back = new THREE.Mesh(new THREE.BoxGeometry(boardW, boardH, 0.25), glassBackMat);
     back.position.set(0, LIP_Y + boardH / 2 + 0.18, -0.45);
-    this.rootGroup.add(back);
+    this.fallbackCabinet.add(back);
 
     // Side mahogany pillars
     const pillarGeo = new THREE.BoxGeometry(0.45, boardH + 6.4, 0.95);
@@ -227,29 +289,29 @@ export class ReliquaryScene {
     leftPillar.position.set(-boardW / 2 - 0.18, 0.9, -0.1);
     const rightPillar = new THREE.Mesh(pillarGeo, oakMat);
     rightPillar.position.set(boardW / 2 + 0.18, 0.9, -0.1);
-    this.rootGroup.add(leftPillar, rightPillar);
+    this.fallbackCabinet.add(leftPillar, rightPillar);
 
     // Top arched pediment bar
     const crown = new THREE.Mesh(new THREE.BoxGeometry(boardW + 1.1, 0.55, 1.1), oakMat);
     crown.position.set(0, LIP_Y + boardH + 0.42, -0.05);
-    this.rootGroup.add(crown);
+    this.fallbackCabinet.add(crown);
 
     const crownTrim = new THREE.Mesh(new THREE.BoxGeometry(boardW + 0.8, 0.12, 1.18), brassMat);
     crownTrim.position.set(0, LIP_Y + boardH + 0.14, 0.02);
-    this.rootGroup.add(crownTrim);
+    this.fallbackCabinet.add(crownTrim);
 
     // Vertical brass lattice mullions dividing the 7 columns
     const mullionGeo = new THREE.BoxGeometry(0.055, boardH, 0.22);
     for (let i = 0; i <= SIM.COLUMNS; i++) {
       const m = new THREE.Mesh(mullionGeo, brassMat);
       m.position.set(-SIM.COLUMNS * CELL / 2 + i * CELL, LIP_Y + boardH / 2 + 0.18, -0.25);
-      this.rootGroup.add(m);
+      this.fallbackCabinet.add(m);
     }
 
     // THE BRASS LIP — iconic divider with 7 column funnel mouths
     const lipBar = new THREE.Mesh(new THREE.BoxGeometry(boardW + 0.6, 0.34, 1.05), brassMat);
     lipBar.position.set(0, LIP_Y, 0.08);
-    this.rootGroup.add(lipBar);
+    this.fallbackCabinet.add(lipBar);
 
     const funnelGeo = new THREE.CylinderGeometry(0.28, 0.16, 0.26, 8, 1, true);
     const funnelMat = new THREE.MeshStandardMaterial({
@@ -261,7 +323,7 @@ export class ReliquaryScene {
     for (let c = 0; c < SIM.COLUMNS; c++) {
       const f = new THREE.Mesh(funnelGeo, funnelMat);
       f.position.set(colToX(c), LIP_Y - 0.18, 0.22);
-      this.rootGroup.add(f);
+      this.fallbackCabinet.add(f);
     }
 
     // Selection ring for picked board tile
@@ -310,7 +372,7 @@ export class ReliquaryScene {
   }
 
   private buildCandle(): void {
-    const group = new THREE.Group();
+    const group = this.candleGroup;
     group.position.set(-4.55, -2.5, 0.35);
 
     const brassMat = new THREE.MeshStandardMaterial({ color: '#b98b3e', roughness: 0.35, metalness: 0.85 });
@@ -350,7 +412,7 @@ export class ReliquaryScene {
   }
 
   private buildEnemyAlcove(): void {
-    const alcove = new THREE.Group();
+    const alcove = this.alcoveGroup;
     alcove.position.set(4.55, 2.5, -0.1);
 
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#2b2528', roughness: 0.85, metalness: 0.12 });
@@ -391,11 +453,11 @@ export class ReliquaryScene {
   private buildPickPlanes(): void {
     const invisibleMat = new THREE.MeshBasicMaterial({ visible: false });
     this.boardPickPlane = new THREE.Mesh(new THREE.PlaneGeometry(SIM.COLUMNS * CELL, SIM.BOARD_MAX_ROWS * CELL), invisibleMat);
-    this.boardPickPlane.position.set(0, LIP_Y + 0.62 + ((SIM.BOARD_MAX_ROWS - 1) * CELL) / 2, 0.25);
+    this.boardPickPlane.position.set(0, boardRowToY((SIM.BOARD_MAX_ROWS - 1) / 2), 0.25);
     this.rootGroup.add(this.boardPickPlane);
 
     this.shelfPickPlane = new THREE.Mesh(new THREE.PlaneGeometry(SIM.COLUMNS * CELL, SIM.SHELF_MAX_ROWS * CELL), invisibleMat);
-    this.shelfPickPlane.position.set(0, LIP_Y - 0.64 - ((SIM.SHELF_MAX_ROWS - 1) * CELL) / 2, 0.25);
+    this.shelfPickPlane.position.set(0, shelfRowToY((SIM.SHELF_MAX_ROWS - 1) / 2), 0.25);
     this.rootGroup.add(this.shelfPickPlane);
   }
 
@@ -416,7 +478,7 @@ export class ReliquaryScene {
       if (hits.length === 0) return null;
       const p = hits[0]!.point;
       const col = Math.round(p.x / CELL + (SIM.COLUMNS - 1) / 2);
-      const row = Math.round((p.y - (LIP_Y + 0.62)) / CELL);
+      const row = Math.round((p.y - boardRowToY(0)) / CELL);
       if (this.currentEnc && this.currentEnc.board.isPlayable(col, row)) {
         return { col, row };
       }
@@ -430,7 +492,7 @@ export class ReliquaryScene {
       if (hits.length === 0) return null;
       const p = hits[0]!.point;
       const col = Math.round(p.x / CELL + (SIM.COLUMNS - 1) / 2);
-      const row = Math.round((LIP_Y - 0.64 - p.y) / CELL);
+      const row = Math.round((shelfRowToY(0) - p.y) / CELL);
       if (this.currentEnc && col >= 0 && col < SIM.COLUMNS && row >= 0 && row < this.currentEnc.shelf.rows) {
         return { col, row };
       }
@@ -499,21 +561,27 @@ export class ReliquaryScene {
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 800;
     const aspect = w / Math.max(1, h);
-    const cam = this.app.camera;
+    const cam = this.app.camera as THREE.PerspectiveCamera;
 
-    const shelfDepth = this.lastShelfRows * CELL;
-    const boardH = this.lastBoardRows * CELL;
-    const centerY = (boardH - shelfDepth) * 0.48;
+    const wantFov = aspect < 0.72 ? 40 : 32;
+    if (Math.abs(cam.fov - wantFov) > 0.01) {
+      cam.fov = wantFov;
+      cam.updateProjectionMatrix();
+    }
+    const centerY = aspect < 0.72 ? 8.9 : 8.6;
+    void CELL;
 
-    let dist = 21.5;
+    // Artist cabinet spans roughly y 0..20 and x -7.5..8.5 (candle clock .. enemy alcove).
+    let dist: number;
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
     if (aspect < 0.72) {
-      // Portrait mobile (390x844): pull back so all 7 columns + candle + alcove fit comfortably
-      dist = 27.5;
+      // Portrait mobile (390x844): fit the cabinet width; candle/alcove peek in at the edges.
+      dist = Math.max(30.0, 5.6 / (tanHalf * aspect));
     } else if (aspect > 1.95 && h < 500) {
-      // Landscape mobile (844x390): frame tightly in wide viewport
-      dist = 22.0;
+      // Landscape mobile (844x390): frame the full cabinet height tightly in the wide viewport
+      dist = 33.0;
     } else {
-      dist = 21.0 + Math.max(0, (this.lastShelfRows - 3) * 1.3);
+      dist = 33.5;
     }
 
     const r = dist;
@@ -553,6 +621,16 @@ export class ReliquaryScene {
   spawnTurnShards(outcome: TurnOutcome): void {
     const geo = new THREE.OctahedronGeometry(0.14, 0);
     for (const ev of outcome.moteEvents.slice(0, 36)) {
+      const artMote = this.art?.makeMote(ev.tile) ?? null;
+      if (artMote) {
+        const x0 = colToX(ev.col) + (Math.random() - 0.5) * 0.16;
+        const sY = LIP_Y + 7.2 + Math.random() * 1.0;
+        const eY = ev.row !== undefined ? shelfRowToY(ev.row) : shelfRowToY(this.lastShelfRows - 1);
+        artMote.position.set(x0, sY, 0.62);
+        this.shardGroup.add(artMote);
+        this.fallingShards.push({ mesh: artMote, startY: sY, endY: eY, x: x0, t: 0, duration: 0.42 + Math.random() * 0.22 });
+        continue;
+      }
       const mat = new THREE.MeshStandardMaterial({
         color: TILE_COLORS[ev.tile],
         emissive: TILE_COLORS[ev.tile],
@@ -577,6 +655,15 @@ export class ReliquaryScene {
   }
 
   private syncTiles(enc: Encounter): void {
+    if (this.art?.syncTiles(enc, this.selectedTile)) {
+      if (this.selectedTile) {
+        this.selectionRing.visible = true;
+        this.selectionRing.position.set(colToX(this.selectedTile.col), boardRowToY(this.selectedTile.row), 0.42);
+      } else {
+        this.selectionRing.visible = false;
+      }
+      return;
+    }
     const counts = [0, 0, 0, 0, 0];
     for (let c = 0; c < SIM.COLUMNS; c++) {
       const h = enc.board.columnHeight(c);
@@ -615,6 +702,11 @@ export class ReliquaryScene {
   }
 
   private syncShelf(enc: Encounter): void {
+    if (this.art?.ready) {
+      this.clearGroup(this.relicGroup);
+      this.art.syncShelf(enc, this.selectedRelicUid);
+      return;
+    }
     this.clearGroup(this.shelfCellsGroup);
     this.clearGroup(this.relicGroup);
     this.clearGroup(this.siltGroup);
@@ -720,6 +812,10 @@ export class ReliquaryScene {
   }
 
   private syncWards(enc: Encounter): void {
+    if (this.art?.syncWards(enc)) {
+      this.clearGroup(this.wardGroup);
+      return;
+    }
     this.clearGroup(this.wardGroup);
     if (enc.enemy.ward.length === 0) return;
     const ironMat = new THREE.MeshStandardMaterial({
@@ -738,6 +834,7 @@ export class ReliquaryScene {
   }
 
   private syncCandle(enc: Encounter): void {
+    if (this.art?.syncCandle(enc)) return;
     const ratio = Math.max(0.08, enc.wicks / Math.max(1, enc.wicksMax));
     this.candleWax.scale.y = ratio;
     this.candleWax.position.y = 1.25 + (3.2 * ratio) / 2;
@@ -747,6 +844,11 @@ export class ReliquaryScene {
   }
 
   private syncEnemy(enc: Encounter): void {
+    if (this.art?.ready) {
+      this.art.syncEnemy(enc);
+      this.ghostVeil.visible = enc.ghost !== null;
+      if (this.art.hasActiveStatue()) return;
+    }
     const hpRatio = Math.max(0, enc.enemy.hp / Math.max(1, enc.enemy.maxHp));
     this.enemyBust.scale.setScalar(0.88 + hpRatio * 0.22);
     this.ghostVeil.visible = enc.ghost !== null;
@@ -765,7 +867,7 @@ export class ReliquaryScene {
         opacity: 0.24,
       });
       const beam = new THREE.Mesh(new THREE.BoxGeometry(0.28, beamHeight, 0.08), beamMat);
-      beam.position.set(colToX(colPrev.col), LIP_Y - beamHeight / 2 + 0.2, 0.42);
+      beam.position.set(colToX(colPrev.col), 7.4 - beamHeight / 2 + 0.2, 0.5);
       this.previewGroup.add(beam);
 
       if (colPrev.overflowGrains > 0 || colPrev.ghostFed > 0) {
@@ -809,6 +911,7 @@ export class ReliquaryScene {
 
     // Dust motes drift
     this.dustPoints.rotation.y = this.elapsed * 0.02;
+    this.art?.tick(this.elapsed);
 
     // Animate falling shards
     for (let i = this.fallingShards.length - 1; i >= 0; i--) {

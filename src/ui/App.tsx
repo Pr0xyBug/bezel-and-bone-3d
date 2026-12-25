@@ -66,10 +66,45 @@ export interface UiActions {
   selectPalette: (paletteId: string) => void;
 }
 
+const ART = './assets/pictures';
+const TILE_ICON_NAMES = ['bone', 'salt', 'wax', 'iron', 'blood'];
+const TAG_ICON_NAMES = ['bone', 'wax', 'iron', 'salt', 'blood', 'pillar', 'deep', 'wide', 'tall', 'hollow', 'growing', 'waning'];
+
+function tileIcon(tile: number): string {
+  return `${ART}/icons/icon_tile_${TILE_ICON_NAMES[tile] ?? 'bone'}.webp`;
+}
+
+function tagIcon(tag: number): string {
+  return `${ART}/icons/icon_tag_${TAG_ICON_NAMES[tag] ?? 'bone'}.webp`;
+}
+
+const RULE_ICON_IDS = new Set(['dry_font', 'narrow_gate', 'sealed_choir', 'shallow_bed', 'sightless', 'tally_tax']);
+
+function ruleIcon(ruleId: string): string | null {
+  return RULE_ICON_IDS.has(ruleId) ? `${ART}/icons/icon_rule_${ruleId}.webp` : null;
+}
+
+const PORTRAIT_ENEMY_IDS = new Set(['rushlight', 'tallow_warden', 'pale_wake']);
+
+function enemyPortrait(enemyId: string): string | null {
+  return PORTRAIT_ENEMY_IDS.has(enemyId) ? `${ART}/portraits/portrait_enemy_${enemyId}.webp` : null;
+}
+
+function TagRow({ tags }: { tags: readonly number[] }) {
+  if (tags.length === 0) return null;
+  return (
+    <div class="tag-row">
+      {tags.map((t) => (
+        <img key={t} class="tag-icon" src={tagIcon(t)} alt={TAG_ICON_NAMES[t] ?? ''} title={(TAG_ICON_NAMES[t] ?? '').toUpperCase()} draggable={false} />
+      ))}
+    </div>
+  );
+}
+
 function TileBadge({ label, tile }: { label: string; tile: TileType }) {
   return (
     <span class="tile-badge">
-      <span class="tile-dot" style={{ background: TILE_COLORS[tile] }} />
+      <img class="tile-icon" src={tileIcon(tile)} alt="" draggable={false} />
       {label}: {TILE_NAMES[tile]}
     </span>
   );
@@ -91,8 +126,9 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
       {state.screen === 'title' && (
         <div class="title-overlay" data-testid="title-screen">
           <div class="title-card">
+            <img class="title-logo" src={`${ART}/ui/logo_bezel_bone_3d.webp`} alt="Bezel & Bone: The Reliquary Engine" draggable={false} />
             <div class="title-eyebrow">CampAIgn 3D · Reliquary Edition</div>
-            <h1 class="title-h1">BEZEL &amp; BONE</h1>
+            <h1 class="title-h1 sr-only">BEZEL &amp; BONE</h1>
             <p class="title-sub">The Reliquary Engine — Match-3 Spatial Inventory Roguelike</p>
 
             <div class="setup-grid">
@@ -189,6 +225,9 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               <span class="cp-tag">
                 {run.mode === 'endless' ? `ENDLESS ${run.checkpointIndex + 1}` : `CP ${run.checkpointIndex + 1}/10`}
               </span>
+              {enemyPortrait(enc.enemy.def.id) && (
+                <img class="enemy-portrait" src={enemyPortrait(enc.enemy.def.id)!} alt="" draggable={false} />
+              )}
               <span class="enemy-name">{enc.enemy.def.name}</span>
               <div class="hp-bar-wrap">
                 <div
@@ -201,8 +240,16 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
             <div class="hud-stats">
               {enc.ghost && <span class="stat-chip ghost">GHOST: {enc.ghost.name}</span>}
-              {activeRuleDef && <span class="stat-chip rule" title={activeRuleDef.text}>{activeRuleDef.name}</span>}
+              {activeRuleDef && (
+                <span class="stat-chip rule" title={activeRuleDef.text}>
+                  {ruleIcon(activeRuleDef.id) && <img class="chip-icon" src={ruleIcon(activeRuleDef.id)!} alt="" draggable={false} />}
+                  {activeRuleDef.name}
+                </span>
+              )}
               <span class={`stat-chip ${enc.wicks <= 3 ? 'warn' : ''}`} data-testid="wick-counter">
+                <span class="candle-meter" aria-hidden="true">
+                  <span class="candle-meter-fill" style={{ height: `${Math.max(6, Math.min(100, (enc.wicks / Math.max(1, enc.wicksMax)) * 100))}%` }} />
+                </span>
                 Wicks {enc.wicks}/{enc.wicksMax}
               </span>
               <span class="stat-chip">Fervour ×{enc.fervour.toFixed(2)}</span>
@@ -281,7 +328,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               </button>
             </div>
             <div class="hud-bottom-group">
-              <span class="stat-chip">Tithe {run.tithe}</span>
+              <span class="stat-chip"><img class="chip-icon" src={`${ART}/icons/icon_tithe.webp`} alt="" draggable={false} />Tithe {run.tithe}</span>
               <span class="stat-chip">Shelf {enc.shelf.rows} Rows</span>
             </div>
           </div>
@@ -299,7 +346,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span class="stat-chip" style={{ color: '#ffd978', fontWeight: 700 }}>Tithe: {run.tithe}</span>
+                <span class="stat-chip" style={{ color: '#ffd978', fontWeight: 700 }}><img class="chip-icon" src={`${ART}/icons/icon_tithe.webp`} alt="" draggable={false} />Tithe: {run.tithe}</span>
                 <button class="btn btn-sm" onClick={actions.rerollShop}>
                   Reroll ({rerollCost(run.shop.rerollsDone)}T)
                 </button>
@@ -326,6 +373,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                       <div style={{ fontSize: '10px', color: 'var(--brass)' }}>
                         {RARITY_NAMES[def.rarity]} · {def.footprintId} · {offer.cost}T
                       </div>
+                      <TagRow tags={def.tags} />
                       <div class="offer-desc">{def.text}</div>
                       <div style={{ display: 'flex', gap: '4px' }}>
                         <button
@@ -412,6 +460,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   {RELICS.map((r) => (
                     <div key={r.id} class="offer-card">
                       <div class="offer-name">{r.name}</div>
+                      <TagRow tags={r.tags} />
                       <div style={{ fontSize: '10px', color: 'var(--brass)' }}>{RARITY_NAMES[r.rarity]} · {r.footprintId} · Thresh {r.threshold}</div>
                       <div class="offer-desc">{r.text}</div>
                     </div>
@@ -422,6 +471,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <div class="offer-grid">
                   {ENEMIES.map((e) => (
                     <div key={e.id} class="offer-card">
+                      {enemyPortrait(e.id) && <img class="collection-portrait" src={enemyPortrait(e.id)!} alt={e.name} loading="lazy" draggable={false} />}
                       <div class="offer-name">CP{e.checkpoint + 1}: {e.name}</div>
                       <div style={{ fontSize: '10px', color: 'var(--brass)' }}>HP {e.hp} · {e.wicks} Wicks · {e.ghostSlot ? 'GHOST' : 'Standard'}</div>
                       <div class="offer-desc">{e.text}</div>
@@ -433,7 +483,10 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <div class="offer-grid">
                   {RULES.map((r) => (
                     <div key={r.id} class="offer-card">
-                      <div class="offer-name">{r.name}</div>
+                      <div class="offer-name">
+                        {ruleIcon(r.id) && <img class="chip-icon" src={ruleIcon(r.id)!} alt="" draggable={false} />}
+                        {r.name}
+                      </div>
                       <div class="offer-desc">{r.text}</div>
                     </div>
                   ))}
