@@ -50,7 +50,13 @@ async function shouldForceWebGL(): Promise<boolean> {
 }
 
 interface FallingShard {
-  mesh: THREE.Object3D;
+  kind: 'mote' | 'fallback' | 'sweep';
+  tile: TileType;
+  z: number;
+  y: number;
+  rx: number;
+  ry: number;
+  scale: number;
   startY: number;
   endY: number;
   x: number;
@@ -114,6 +120,7 @@ export class ReliquaryScene {
   private lastShelfRows = 3;
   private dummy = new THREE.Object3D();
   private art: ReliquaryArt | null = null;
+  private screenMode = 'title';
   private artRequested = false;
   private artReadyPromise: Promise<boolean> | null = null;
   private fallbackObjects: THREE.Object3D[] = [];
@@ -177,6 +184,12 @@ export class ReliquaryScene {
         },
         this.models,
       );
+      art.setScreenMode(this.screenMode);
+      art.onLazyLoaded = () => {
+        if (this.art && this.currentEnc) {
+          this.syncState(this.currentEnc, this.selectedTile, this.selectedRelicUid, this.currentPreview);
+        }
+      };
       try {
         const ok = await art.load();
         if (!ok) return false;
@@ -205,9 +218,14 @@ export class ReliquaryScene {
       fps: Math.round(s.fps || this.lastFps),
       backend: s.backend,
       loadedGlbs: this.models.getLoadedGlbs(),
-      artReady: this.art?.ready ?? false,
+      artReady: (this.art?.ready ?? false) && (this.art?.lazySettled() ?? true),
       artRequested: this.artRequested,
     };
+  }
+
+  setScreenMode(mode: string): void {
+    this.screenMode = mode;
+    this.art?.setScreenMode(mode);
   }
 
   resetCamera(): void {
@@ -575,8 +593,9 @@ export class ReliquaryScene {
     let dist: number;
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
     if (aspect < 0.72) {
-      // Portrait mobile (390x844): fit the cabinet width; candle/alcove peek in at the edges.
-      dist = Math.max(30.0, 5.6 / (tanHalf * aspect));
+      // Portrait mobile (390x844): frame the cabinet itself as the hero, close enough that the
+      // candle clock / enemy alcove side props no longer intrude as half-clipped slivers at the edges.
+      dist = Math.max(24.0, 4.75 / (tanHalf * aspect));
     } else if (aspect > 1.95 && h < 500) {
       // Landscape mobile (844x390): frame the full cabinet height tightly in the wide viewport
       dist = 33.0;
@@ -614,43 +633,107 @@ export class ReliquaryScene {
     this.syncWards(enc);
     this.syncCandle(enc);
     this.syncEnemy(enc);
+    this.art?.syncProps(enc);
     this.syncPreview(enc, preview);
     this.updateCameraLayout();
   }
 
   spawnTurnShards(outcome: TurnOutcome): void {
-    const geo = new THREE.OctahedronGeometry(0.14, 0);
     for (const ev of outcome.moteEvents.slice(0, 36)) {
-      const artMote = this.art?.makeMote(ev.tile) ?? null;
-      if (artMote) {
-        const x0 = colToX(ev.col) + (Math.random() - 0.5) * 0.16;
+      if (ev.outcome === 'scour_silt' || ev.outcome === 'scour_grain') {
+        // Kick the lazy texture load; sweeps are drawn as one instanced batch.
+        this.art?.makeSaltSweep();
+        const sy = ev.row !== undefined ? shelfRowToY(ev.row) : shelfRowToY(this.lastShelfRows - 1);
+        this.fallingShards.push({ kind: 'sweep', tile: ev.tile, x: colToX(ev.col), z: 0.7, y: sy, startY: sy, endY: sy + 0.25, rx: 0, ry: 0, scale: 1.1, t: 0, duration: 0.7 });
+      }
+      const useArt = this.art?.ready ?? false;
+      const x0 = colToX(ev.col) + (Math.random() - 0.5) * 0.16;
+      if (useArt) {
         const sY = LIP_Y + 7.2 + Math.random() * 1.0;
         const eY = ev.row !== undefined ? shelfRowToY(ev.row) : shelfRowToY(this.lastShelfRows - 1);
-        artMote.position.set(x0, sY, 0.62);
-        this.shardGroup.add(artMote);
-        this.fallingShards.push({ mesh: artMote, startY: sY, endY: eY, x: x0, t: 0, duration: 0.42 + Math.random() * 0.22 });
-        continue;
+        this.fallingShards.push({ kind: 'mote', tile: ev.tile, x: x0, z: 0.62, y: sY, startY: sY, endY: eY, rx: 0, ry: 0, scale: 1.6, t: 0, duration: 0.42 + Math.random() * 0.22 });
+      } else {
+        const startY = LIP_Y + 0.5 + Math.random() * 1.4;
+        const endY = ev.row !== undefined ? shelfRowToY(ev.row) : shelfRowToY(this.lastShelfRows - 1);
+        this.fallingShards.push({ kind: 'fallback', tile: ev.tile, x: x0, z: 0.52, y: startY, startY, endY, rx: 0, ry: 0, scale: 1, t: 0, duration: 0.42 + Math.random() * 0.22 });
       }
-      const mat = new THREE.MeshStandardMaterial({
-        color: TILE_COLORS[ev.tile],
-        emissive: TILE_COLORS[ev.tile],
-        emissiveIntensity: 0.75,
-        roughness: 0.2,
+    }
+    // Hard cap across overlapping turns so the shard batches never grow unbounded.
+    if (this.fallingShards.length > 72) this.fallingShards.splice(0, this.fallingShards.length - 72);
+    this.syncShardInstances();
+  }
+
+  private fallbackShards: THREE.InstancedMesh | null = null;
+  private sweepShards: THREE.InstancedMesh | null = null;
+
+  /** Rebuilds the instanced shard batches from the live falling-shard list. */
+  private syncShardInstances(): void {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    const motes: { tile: number; matrix: THREE.Matrix4 }[] = [];
+    const fallback: FallingShard[] = [];
+    const sweeps: FallingShard[] = [];
+    for (const s of this.fallingShards) {
+      if (s.kind === 'mote') {
+        e.set(s.rx, s.ry, 0);
+        q.setFromEuler(e);
+        pos.set(s.x, s.y, s.z);
+        scl.setScalar(s.scale);
+        motes.push({ tile: s.tile, matrix: new THREE.Matrix4().compose(pos, q, scl) });
+      } else if (s.kind === 'fallback') fallback.push(s);
+      else sweeps.push(s);
+    }
+    this.art?.syncShardInstances(this.shardGroup, motes);
+
+    if (!this.fallbackShards && fallback.length > 0) {
+      const im = new THREE.InstancedMesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.MeshStandardMaterial({ emissiveIntensity: 0.75, roughness: 0.2 }),
+        72,
+      );
+      im.count = 0;
+      im.frustumCulled = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.shardGroup.add(im);
+      this.fallbackShards = im;
+    }
+    if (this.fallbackShards) {
+      fallback.forEach((s, i) => {
+        e.set(s.rx, s.ry, 0);
+        q.setFromEuler(e);
+        m.compose(pos.set(s.x, s.y, s.z), q, scl.setScalar(1));
+        this.fallbackShards!.setMatrixAt(i, m);
+        this.fallbackShards!.setColorAt(i, new THREE.Color(TILE_COLORS[s.tile]));
       });
-      const mesh = new THREE.Mesh(geo, mat);
-      const x = colToX(ev.col) + (Math.random() - 0.5) * 0.16;
-      const startY = LIP_Y + 0.5 + Math.random() * 1.4;
-      const endY = ev.row !== undefined ? shelfRowToY(ev.row) : shelfRowToY(this.lastShelfRows - 1);
-      mesh.position.set(x, startY, 0.52);
-      this.shardGroup.add(mesh);
-      this.fallingShards.push({
-        mesh,
-        startY,
-        endY,
-        x,
-        t: 0,
-        duration: 0.42 + Math.random() * 0.22,
+      this.fallbackShards.count = fallback.length;
+      this.fallbackShards.instanceMatrix.needsUpdate = true;
+      if (this.fallbackShards.instanceColor) this.fallbackShards.instanceColor.needsUpdate = true;
+    }
+
+    const sweepTex = sweeps.length > 0 ? (this.art?.saltSweepTexture() ?? null) : null;
+    if (!this.sweepShards && sweepTex) {
+      const im = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ map: sweepTex, transparent: true, depthWrite: false }),
+        72,
+      );
+      im.count = 0;
+      im.frustumCulled = false;
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.shardGroup.add(im);
+      this.sweepShards = im;
+    }
+    if (this.sweepShards) {
+      const list = sweepTex ? sweeps : [];
+      list.forEach((s, i) => {
+        m.compose(pos.set(s.x, s.y, s.z), q.identity(), scl.setScalar(s.scale));
+        this.sweepShards!.setMatrixAt(i, m);
       });
+      this.sweepShards.count = list.length;
+      this.sweepShards.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -913,19 +996,23 @@ export class ReliquaryScene {
     this.dustPoints.rotation.y = this.elapsed * 0.02;
     this.art?.tick(this.elapsed);
 
-    // Animate falling shards
-    for (let i = this.fallingShards.length - 1; i >= 0; i--) {
-      const s = this.fallingShards[i]!;
-      s.t += dt / s.duration;
-      if (s.t >= 1) {
-        this.shardGroup.remove(s.mesh);
-        this.fallingShards.splice(i, 1);
-      } else {
-        const ease = s.t * s.t;
-        s.mesh.position.y = s.startY + (s.endY - s.startY) * ease;
-        s.mesh.rotation.x += dt * 8;
-        s.mesh.rotation.y += dt * 6;
+    // Animate falling shards (instanced batches, rebuilt once per frame while any are live)
+    if (this.fallingShards.length > 0) {
+      for (let i = this.fallingShards.length - 1; i >= 0; i--) {
+        const s = this.fallingShards[i]!;
+        s.t += dt / s.duration;
+        if (s.t >= 1) {
+          this.fallingShards.splice(i, 1);
+        } else {
+          const ease = s.t * s.t;
+          s.y = s.startY + (s.endY - s.startY) * ease;
+          if (s.kind !== 'sweep') {
+            s.rx += dt * 8;
+            s.ry += dt * 6;
+          }
+        }
       }
+      this.syncShardInstances();
     }
   }
 }

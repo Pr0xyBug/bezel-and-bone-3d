@@ -78,16 +78,14 @@ function tagIcon(tag: number): string {
   return `${ART}/icons/icon_tag_${TAG_ICON_NAMES[tag] ?? 'bone'}.webp`;
 }
 
-const RULE_ICON_IDS = new Set(['dry_font', 'narrow_gate', 'sealed_choir', 'shallow_bed', 'sightless', 'tally_tax']);
 
 function ruleIcon(ruleId: string): string | null {
-  return RULE_ICON_IDS.has(ruleId) ? `${ART}/icons/icon_rule_${ruleId}.webp` : null;
+  return `${ART}/icons/icon_rule_${ruleId}.webp`;
 }
 
-const PORTRAIT_ENEMY_IDS = new Set(['rushlight', 'tallow_warden', 'pale_wake']);
 
 function enemyPortrait(enemyId: string): string | null {
-  return PORTRAIT_ENEMY_IDS.has(enemyId) ? `${ART}/portraits/portrait_enemy_${enemyId}.webp` : null;
+  return `${ART}/portraits/portrait_enemy_${enemyId}.webp`;
 }
 
 function TagRow({ tags }: { tags: readonly number[] }) {
@@ -141,6 +139,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                       class={`pill ${kitId === k.id ? 'active' : ''}`}
                       onClick={() => setKitId(k.id)}
                     >
+                      <img class="pill-icon" src={`${ART}/icons/icon_kit_${k.id}.webp`} alt="" draggable={false} />
                       {k.name.replace('The ', '')}
                     </button>
                   ))}
@@ -157,6 +156,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                       class={`pill ${vigil === v ? 'active' : ''}`}
                       onClick={() => setVigil(v)}
                     >
+                      <img class="pill-icon" src={`${ART}/icons/icon_vigil_${v}.webp`} alt="" draggable={false} />
                       V{v}
                     </button>
                   ))}
@@ -190,6 +190,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 data-testid="btn-start-standard"
                 onClick={() => actions.startRun({ mode: 'standard', kitId, vigil, expandedRules })}
               >
+                <img class="btn-icon" src={`${ART}/icons/icon_mode_mastery.webp`} alt="" draggable={false} />
                 Begin Standard Run
               </button>
               {state.hasSave && (
@@ -200,6 +201,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 data-testid="btn-start-daily"
                 onClick={() => actions.startRun({ mode: 'daily', kitId, vigil: 1, expandedRules })}
               >
+                <img class="btn-icon" src={`${ART}/icons/icon_mode_daily.webp`} alt="" draggable={false} />
                 Daily Reliquary ({state.todayIso})
               </button>
               <button
@@ -207,12 +209,13 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 data-testid="btn-start-endless"
                 onClick={() => actions.startRun({ mode: 'endless', kitId, vigil, expandedRules })}
               >
+                <img class="btn-icon" src={`${ART}/icons/icon_mode_endless.webp`} alt="" draggable={false} />
                 Endless Vigil
               </button>
               <button class="btn" data-testid="btn-collection" onClick={actions.openCollection}>
                 Collection Shelf ({RELICS.length})
               </button>
-              <button class="btn" onClick={actions.toggleOptions}>Options &amp; Audio</button>
+              <button class="btn" onClick={actions.toggleOptions}><img class="btn-icon" src={`${ART}/icons/icon_mode_zen.webp`} alt="" draggable={false} />Options &amp; Audio</button>
             </div>
           </div>
         </div>
@@ -370,7 +373,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   return (
                     <div key={offer.id + i} class={`offer-card ${offer.sold ? 'sold' : ''}`}>
                       <div class="offer-name">{def.name}</div>
-                      <div style={{ fontSize: '10px', color: 'var(--brass)' }}>
+                      <div class="vellum-meta">
                         {RARITY_NAMES[def.rarity]} · {def.footprintId} · {offer.cost}T
                       </div>
                       <TagRow tags={def.tags} />
@@ -406,7 +409,10 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   if (!def) return null;
                   return (
                     <div key={offer.id + i} class={`offer-card ${offer.sold ? 'sold' : ''}`}>
-                      <div class="offer-name">{def.name}</div>
+                      <div class="offer-name">
+                        <img class="chip-icon" src={`${ART}/icons/icon_reagent_${String(def.id).toLowerCase()}.webp`} alt="" draggable={false} />
+                        {def.name}
+                      </div>
                       <div class="offer-desc">{def.textBedded}</div>
                       <button
                         class="btn btn-sm"
@@ -445,7 +451,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
         <div class="modal-backdrop" data-testid="collection-screen">
           <div class="modal-card">
             <div class="modal-head">
-              <div style={{ fontSize: '18px', fontWeight: 700, color: '#f7e6c4' }}>THE COLLECTION SHELF</div>
+              <div style={{ fontSize: '18px', fontWeight: 700, color: '#f7e6c4' }}><img class="btn-icon" src={`${ART}/icons/icon_wake_seal.webp`} alt="" draggable={false} />THE COLLECTION SHELF</div>
               <div style={{ display: 'flex', gap: '6px' }}>
                 <button class={`pill ${colTab === 'relics' ? 'active' : ''}`} onClick={() => setColTab('relics')}>Relics ({RELICS.length})</button>
                 <button class={`pill ${colTab === 'enemies' ? 'active' : ''}`} onClick={() => setColTab('enemies')}>Enemies ({ENEMIES.length})</button>
@@ -461,7 +467,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                     <div key={r.id} class="offer-card">
                       <div class="offer-name">{r.name}</div>
                       <TagRow tags={r.tags} />
-                      <div style={{ fontSize: '10px', color: 'var(--brass)' }}>{RARITY_NAMES[r.rarity]} · {r.footprintId} · Thresh {r.threshold}</div>
+                      <div class="vellum-meta">{RARITY_NAMES[r.rarity]} · {r.footprintId} · Thresh {r.threshold}</div>
                       <div class="offer-desc">{r.text}</div>
                     </div>
                   ))}
@@ -473,7 +479,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                     <div key={e.id} class="offer-card">
                       {enemyPortrait(e.id) && <img class="collection-portrait" src={enemyPortrait(e.id)!} alt={e.name} loading="lazy" draggable={false} />}
                       <div class="offer-name">CP{e.checkpoint + 1}: {e.name}</div>
-                      <div style={{ fontSize: '10px', color: 'var(--brass)' }}>HP {e.hp} · {e.wicks} Wicks · {e.ghostSlot ? 'GHOST' : 'Standard'}</div>
+                      <div class="vellum-meta">HP {e.hp} · {e.wicks} Wicks · {e.ghostSlot ? 'GHOST' : 'Standard'}</div>
                       <div class="offer-desc">{e.text}</div>
                     </div>
                   ))}

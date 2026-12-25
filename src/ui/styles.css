@@ -661,3 +661,48 @@ button, input, select {
   .title-overlay { overflow: hidden; }
   .title-card { zoom: 0.56; max-height: none; overflow: visible; width: min(760px, 96vw); }
 }
+
+/* ---- Polish pass: contrast ---- */
+/* Primary CTAs sit on the dark brass button plate: bright ivory/gold label with a dark halo. */
+.btn-primary,
+.btn-primary:hover:not(:disabled),
+.pill.btn-primary {
+  color: #fff5da;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.7);
+}
+.btn-primary:disabled { opacity: 0.62; color: #f6e7c1; }
+.btn { color: #f6e7c1; }
+.btn:disabled { opacity: 0.6; }
+/* Vellum cards are light parchment: subtitles use warm ink. */
+.vellum-meta {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #5b4631;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+.setup-box .pill:not(.active) { color: #f3e6cc; }
+
+/* ---- Polish pass: Relic Inspector docks on the left margin, clear of the Enemy Alcove ---- */
+@media (min-width: 521px) {
+  .inspector-card {
+    left: 10px;
+    right: auto;
+    top: 70px;
+    bottom: auto;
+    width: 250px;
+    max-height: calc(100vh - 130px);
+    overflow-y: auto;
+  }
+}
+@media (max-height: 440px) and (min-width: 521px) {
+  .inspector-card {
+    left: 6px;
+    top: 50px;
+    width: 215px;
+    max-height: calc(100vh - 96px);
+  }
+}
+.pill-icon { width: 18px; height: 18px; object-fit: contain; vertical-align: -4px; margin-right: 4px; }
+.btn-icon { width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 6px; }
+.pill { display: inline-flex; align-items: center; }

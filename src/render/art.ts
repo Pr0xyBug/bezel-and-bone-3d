@@ -3,6 +3,7 @@
 // Conventions (Artist): 1.0u = 1 cell, +Y up, +Z front; relics grounded at footprint bottom-centre (y = 0).
 import * as THREE from 'three/webgpu';
 import { SIM, Tag, TILE_COUNT, type TileType } from '../content/types';
+import { rotateCells } from '../content';
 import type { Encounter } from '../sim/encounter';
 import type { RelicInstance } from '../sim/shelf';
 import {
@@ -117,6 +118,8 @@ export class ReliquaryArt {
   private dividerLocals: THREE.Matrix4[] = [];
   private spawnParts: InstancedPart[] = [];
   private spawnLocals: THREE.Matrix4[] = [];
+  private boardShutterParts: InstancedPart[] = [];
+  private boardShutterLocals: THREE.Matrix4[] = [];
   private siltParts: InstancedPart[] = [];
   private siltLocals: THREE.Matrix4[] = [];
   private grainParts: InstancedPart[] = [];
@@ -126,6 +129,12 @@ export class ReliquaryArt {
   private shutterMeshes: THREE.Object3D[] = [];
   private wardMeshes = new Map<number, THREE.Object3D>();
   private enemyStatues = new Map<string, THREE.Object3D>();
+  private shadeEffigy: THREE.Object3D | null = null;
+  private ghostGlass: THREE.Object3D | null = null;
+  private pillarExtensions: THREE.Object3D[] = [];
+  private shopCounter: THREE.Object3D | null = null;
+  private wakeShelf: THREE.Object3D | null = null;
+  private screenMode = 'battle';
   private activeEnemy: string | null = null;
   private candleClock: THREE.Object3D | null = null;
   private flameSprite: THREE.Sprite | null = null;
@@ -138,6 +147,30 @@ export class ReliquaryArt {
     this.models = models;
     this.envGroup.name = 'artist-env';
     host.root.add(this.envGroup);
+  }
+
+  /** Called after a lazily requested GLB arrives so the scene can re-sync. */
+  onLazyLoaded: (() => void) | null = null;
+  private lazyRequested = new Set<string>();
+  private lazyPending = 0;
+
+  /** Returns a lazily loaded template, or null while it streams in (requests it once). */
+  private lazy(folder: string, name: string): THREE.Object3D | null {
+    const key = `${folder}/${name}`;
+    const hit = this.templates.get(key);
+    if (hit) return hit;
+    if (this.lazyRequested.has(key)) return null;
+    this.lazyRequested.add(key);
+    this.lazyPending++;
+    void this.template(folder, name).then(() => {
+      this.lazyPending--;
+      this.onLazyLoaded?.();
+    });
+    return null;
+  }
+
+  lazySettled(): boolean {
+    return this.lazyPending === 0;
   }
 
   private async template(folder: string, name: string): Promise<THREE.Object3D | null> {
@@ -164,11 +197,7 @@ export class ReliquaryArt {
       ...TILE_NAMES.map((n) => this.template('tiles', `mote_${n}`)),
       this.template('tiles', 'prop_silt_row'),
       this.template('tiles', 'prop_sediment_grain'),
-      this.template('reagents', 'reagent_marrow'),
-      this.template('reagents', 'reagent_cabochon'),
       ...RELIC_BODIES.map((n) => this.template('relics', n)),
-      ...RELIC_ORNAMENTS.map((n) => this.template('relics', `relic_${n}`)),
-      ...ENEMY_STATUES.map((n) => this.template('enemies', `enemy_${n}`)),
     ]);
     this.buildEnvironment();
     this.buildInstanced();
@@ -218,16 +247,8 @@ export class ReliquaryArt {
     }
 
     // Enemy statues stand on the alcove plinth (plinth top y_local = 0.96).
-    for (const id of ENEMY_STATUES) {
-      const t = this.templates.get(`enemies/enemy_${id}`);
-      if (!t) continue;
-      const s = t.clone(true);
-      s.position.set(6.45, CABINET_Y + 0.96, 0.35 + 0.25);
-      s.scale.setScalar(1.12);
-      s.visible = false;
-      g.add(s);
-      this.enemyStatues.set(id, s);
-    }
+    // Phase 2: statues stream in lazily for the active checkpoint only (see ensureStatue).
+    void ENEMY_STATUES;
 
     // Ghost veil: move the smoked-glass pane in front of the alcove statue.
     const veil = this.host.ghostVeil;
@@ -253,6 +274,13 @@ export class ReliquaryArt {
       }
     }
     setInstances(this.bezelParts, bezels, this.bezelLocals);
+
+    // Board row shutters: CP1's onboarding board is 7x6 (shipped 2D CHECKPOINT_BOARD_ROWS = [6, 8, ...]).
+    // The lattice art is 8 rows tall, so cells above a column's height are closed with brass shelf shutters
+    // (one shutter per inactive cell) instead of leaving empty stained-glass gaps.
+    const bshutter = this.getParts('env', 'env_shelf_shutter');
+    this.boardShutterLocals = bshutter.map((p) => p.local);
+    this.boardShutterParts = makeInstanced(bshutter, SIM.COLUMNS * SIM.BOARD_DEFAULT_ROWS, g);
 
     // Shelf dividers between the 7 shelf columns, 6 rows.
     const divider = this.getParts('env', 'env_shelf_divider');
@@ -353,7 +381,24 @@ export class ReliquaryArt {
       if (this.tileParts[t]!.length === 0) continue;
       setInstances(this.tileParts[t]!, mats[t]!, this.tileLocals[t]!);
     }
+    this.syncBoardShutters(enc);
     return true;
+  }
+
+  private syncBoardShutters(enc: Encounter): void {
+    if (this.boardShutterParts.length === 0) return;
+    const mats: THREE.Matrix4[] = [];
+    const q = new THREE.Quaternion();
+    const scl = new THREE.Vector3(1 / 7.02, 0.97, 1);
+    for (let c = 0; c < SIM.COLUMNS; c++) {
+      const h = enc.board.columnHeight(c);
+      for (let r = Math.max(0, h); r < SIM.BOARD_DEFAULT_ROWS; r++) {
+        // Shelf shutter spans x -3.51..3.51, y 0..1: centre it on the inactive cell.
+        const pos = new THREE.Vector3(artColToX(c), artBoardRowToY(r) - 0.485, 0.2);
+        mats.push(new THREE.Matrix4().compose(pos, q, scl));
+      }
+    }
+    setInstances(this.boardShutterParts, mats, this.boardShutterLocals);
   }
 
   syncShelf(enc: Encounter, selectedRelicUid: number | null): boolean {
@@ -371,8 +416,9 @@ export class ReliquaryArt {
     // Reagents
     for (const rg of shelf.reagents) {
       const id = String(rg.def.id).toLowerCase();
-      const name = id.includes('cabochon') ? 'reagent_cabochon' : id.includes('marrow') ? 'reagent_marrow' : null;
-      const t = name ? this.templates.get(`reagents/${name}`) : null;
+      const base = ['marrow', 'filings', 'rime', 'tallowdrop', 'cabochon'].find((n) => id.includes(n)) ?? null;
+      const name = base ? (rg.fused ? `reagent_true_${base}` : `reagent_${base}`) : null;
+      const t = name ? this.lazy('reagents', name) : null;
       const x = artColToX(rg.cell.x);
       const y = artShelfRowToY(rg.cell.y);
       if (t) {
@@ -464,17 +510,31 @@ export class ReliquaryArt {
     });
     holder.add(clone);
 
-    // Grown relics (kindle) that extend past the authored body: show brass cell plates for extra live cells.
-    const authoredCount = base.length;
-    if (cells.length > authoredCount) {
-      // extra cells rendered as small plates at their live positions (world space, outside holder rotation)
+    // Grown relics (kindle) that extend past the authored body: Phase 2 growth segments on the extra live cells.
+    if (cells.length > base.length) {
+      const signIdx = inst.def.sign;
+      const segName = `relic_growth_segment_${signIdx >= 0 ? (TILE_NAMES[signIdx as TileType] ?? 'bone') : 'bone'}`;
+      const seg = this.lazy('relics', segName);
+      if (seg) {
+        const authored = new Set(
+          rotateCells(base, inst.rotation).map((c) => `${inst.origin.x + c.x},${inst.origin.y + c.y}`),
+        );
+        for (const c of cells) {
+          if (authored.has(`${c.x},${c.y}`)) continue;
+          const o = seg.clone(true);
+          // Segment is authored upright (y 0..0.94); lay it onto the shelf plane facing the camera.
+          o.rotation.x = Math.PI / 2;
+          o.position.set(artColToX(c.x) - cx, artShelfRowToY(c.y) - cy + 0.45, 0.2);
+          pivot.add(o);
+        }
+      }
     }
 
     // Ornament: Phase 1 sculpt for this relic id, mounted on the body's front face, centred on the footprint.
     const ornName = `relic_${inst.def.id}`;
-    const orn = (RELIC_ORNAMENTS as readonly string[]).includes(inst.def.id)
-      ? this.templates.get(`relics/${ornName}`)
-      : null;
+    // All 72 relics have a sculpted ornament (Phase 1 + Phase 2); stream in only the ones on the shelf.
+    void RELIC_ORNAMENTS;
+    const orn = this.lazy('relics', ornName);
     if (orn) {
       const o = orn.clone(true);
       const ext = Math.min(bw, bh);
@@ -489,9 +549,125 @@ export class ReliquaryArt {
       holder.add(o);
     }
 
+    // Cracked Kindle relics carry the Phase 2 crack decal across the front face.
+    if (inst.cracked) {
+      const tex = this.vfxTex('vfx_crack_decal');
+      if (tex) {
+        const decal = new THREE.Mesh(
+          new THREE.PlaneGeometry(bw * 0.92, bh * 0.92),
+          new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+        );
+        decal.position.set(0, 0, 0.62);
+        holder.add(decal);
+      }
+    }
+
     // Sign gem on the anchor cell (front face), kept from the procedural slice for readability.
     this.host.relicGroup.add(pivot);
     void bw;
+  }
+
+  private vfxTextures = new Map<string, THREE.Texture | null>();
+
+  /** Lazily loads a Phase 2 VFX texture the first time it is needed (never on the title screen). */
+  private vfxTex(name: string): THREE.Texture | null {
+    if (this.vfxTextures.has(name)) return this.vfxTextures.get(name) ?? null;
+    this.vfxTextures.set(name, null);
+    new THREE.TextureLoader().load(`./assets/pictures/vfx/${name}.webp`, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.vfxTextures.set(name, tex);
+      this.onLazyLoaded?.();
+    });
+    return null;
+  }
+
+  /** Texture for the instanced salt-sweep batch (null until streamed in). */
+  saltSweepTexture(): THREE.Texture | null {
+    return this.vfxTex('vfx_salt_sweep');
+  }
+
+  /** Salt scour: a short salt-sweep decal over the scoured shelf cell. Returns null until the texture streams in. */
+  makeSaltSweep(): THREE.Sprite | null {
+    const tex = this.vfxTex('vfx_salt_sweep');
+    if (!tex) return null;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(1.1, 1.1, 1);
+    return sp;
+  }
+
+  // Falling turn shards are drawn as instanced mote parts (2 primitives per mote GLB), so a full
+  // 36-mote cascade costs at most 5 tiles x 2 = 10 draw calls instead of ~2 per mote.
+  private shardMotes: { parts: InstancedPart[]; locals: THREE.Matrix4[] }[] = [];
+
+  syncShardInstances(
+    host: THREE.Object3D,
+    motes: readonly { tile: number; matrix: THREE.Matrix4 }[],
+  ): boolean {
+    if (!this.ready) return false;
+    if (this.shardMotes.length === 0) {
+      for (let t = 0; t < TILE_NAMES.length; t++) {
+        const parts = this.getParts('tiles', 'mote_' + TILE_NAMES[t]);
+        this.shardMotes.push({ parts: makeInstanced(parts, 72, host), locals: parts.map((p) => p.local) });
+      }
+    }
+    const byTile: THREE.Matrix4[][] = TILE_NAMES.map(() => []);
+    for (const m of motes) (byTile[m.tile] ?? byTile[0]!).push(m.matrix);
+    this.shardMotes.forEach((sm, t) => setInstances(sm.parts, byTile[t]!, sm.locals));
+    return true;
+  }
+
+  /** Phase 2 props: pillar extensions above columns raised past row 8, shop counter, Wake shelf. */
+  syncProps(enc: Encounter): void {
+    if (!this.ready) return;
+    const tall: number[] = [];
+    for (let c = 0; c < SIM.COLUMNS; c++) if (enc.board.columnHeight(c) > SIM.BOARD_DEFAULT_ROWS) tall.push(c);
+    if (tall.length > 0 && this.pillarExtensions.length === 0) {
+      const t = this.lazy('env', 'env_pillar_extension');
+      if (t) {
+        for (let c = 0; c < SIM.COLUMNS; c++) {
+          const p = t.clone(true);
+          p.visible = false;
+          this.envGroup.add(p);
+          this.pillarExtensions.push(p);
+        }
+      }
+    }
+    this.pillarExtensions.forEach((p, c) => {
+      const h = enc.board.columnHeight(c);
+      p.visible = h > SIM.BOARD_DEFAULT_ROWS;
+      // Extension is 2.48 tall, base at y=0: sit it on top of the 8-row lattice.
+      p.position.set(artColToX(c), artBoardRowToY(SIM.BOARD_DEFAULT_ROWS) - 0.5, 0.02);
+    });
+
+    const wantShop = this.screenMode === 'shop';
+    if (wantShop && !this.shopCounter) {
+      const t = this.lazy('env', 'env_shop_counter');
+      if (t) {
+        const c = t.clone(true);
+        c.position.set(-6.0, 1.2, 2.6);
+        c.rotation.y = 0.35;
+        this.envGroup.add(c);
+        this.shopCounter = c;
+      }
+    }
+    if (this.shopCounter) this.shopCounter.visible = wantShop;
+
+    const wantWake = this.screenMode === 'collection';
+    if (wantWake && !this.wakeShelf) {
+      const t = this.lazy('env', 'env_wake_shelf');
+      if (t) {
+        const w = t.clone(true);
+        w.position.set(6.45, 1.2, 1.6);
+        w.rotation.y = -0.3;
+        this.envGroup.add(w);
+        this.wakeShelf = w;
+      }
+    }
+    if (this.wakeShelf) this.wakeShelf.visible = wantWake;
+  }
+
+  setScreenMode(mode: string): void {
+    this.screenMode = mode;
   }
 
   syncWards(enc: Encounter): boolean {
@@ -513,9 +689,75 @@ export class ReliquaryArt {
     return true;
   }
 
+  private ensureStatue(id: string): THREE.Object3D | null {
+    const have = this.enemyStatues.get(id);
+    if (have) return have;
+    const t = this.lazy('enemies', `enemy_${id}`);
+    if (!t) return null;
+    const s = t.clone(true);
+    s.position.set(6.45, CABINET_Y + 0.96, 0.35 + 0.25);
+    s.scale.setScalar(1.12);
+    s.visible = false;
+    this.envGroup.add(s);
+    this.enemyStatues.set(id, s);
+    return s;
+  }
+
   syncEnemy(enc: Encounter): boolean {
     if (!this.ready) return false;
     const id = enc.enemy.def.id;
+    this.ensureStatue(id);
+    // Ghost fights: translucent shade effigy stands in front of the checkpoint statue.
+    if (enc.ghost) {
+      if (!this.shadeEffigy) {
+        const t = this.lazy('enemies', 'enemy_shade_effigy');
+        if (t) {
+          const e = t.clone(true);
+          e.position.set(6.45, CABINET_Y + 0.96, 0.35 + 0.62);
+          e.scale.setScalar(1.05);
+          e.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            const cloned = mats.map((src) => {
+              const c = src.clone() as THREE.Material & { opacity: number };
+              c.transparent = true;
+              c.opacity = Math.min(c.opacity ?? 1, 0.62);
+              c.depthWrite = false;
+              return c;
+            });
+            m.material = Array.isArray(m.material) ? cloned : cloned[0]!;
+          });
+          this.envGroup.add(e);
+          this.shadeEffigy = e;
+        }
+      }
+      if (!this.ghostGlass) {
+        const t = this.lazy('env', 'env_ghost_glass');
+        if (t) {
+          const gg = t.clone(true);
+          // Smoked-glass pane in front of the shelf case during ghost fights.
+          gg.position.set(0, CABINET_Y + 0.1, 0.62);
+          // Keep the shelf readable: thin the smoked glass so relics and silt stay legible through it.
+          gg.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const src of mats) {
+              if (/glass/i.test(src.name ?? '')) {
+                src.transparent = true;
+                (src as THREE.MeshStandardMaterial).opacity = 0.3;
+                src.depthWrite = false;
+              }
+            }
+          });
+          this.envGroup.add(gg);
+          this.ghostGlass = gg;
+        }
+      }
+    }
+    if (this.shadeEffigy) this.shadeEffigy.visible = Boolean(enc.ghost);
+    if (this.ghostGlass) this.ghostGlass.visible = Boolean(enc.ghost);
     const statue = this.enemyStatues.get(id) ?? null;
     for (const [k, s] of this.enemyStatues) s.visible = statue !== null && k === id;
     this.activeEnemy = statue ? id : null;

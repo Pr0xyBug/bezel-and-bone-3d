@@ -3,6 +3,7 @@ import { h, render } from 'preact';
 import { warmDom } from '@campaign/engine/kit3d/app';
 import './ui/styles.css';
 import { ReliquaryAudio } from './audio/manager';
+import { playTurnCues, snapshotRelics, type TurnSnap } from './audio/turnCues';
 import { ReliquaryScene } from './render/scene';
 import {
   RunController,
@@ -15,7 +16,7 @@ import {
   type FallPreview,
   type GameMode,
 } from './sim';
-import type { SwapMove } from './content/types';
+import { SIM, type SwapMove } from './content/types';
 import { App, type ScreenMode, type UiActions } from './ui/App';
 
 declare global {
@@ -41,6 +42,7 @@ declare global {
       selectFirstRelic: () => void;
       jumpCheckpoint: (cpIndex: number) => void;
       ensureArt: () => Promise<boolean>;
+      getAudioCues: () => string[];
     };
   }
 }
@@ -78,13 +80,40 @@ async function boot(): Promise<void> {
     return best;
   }
 
+  function snapTurn(): TurnSnap {
+    const enc = run.encounter;
+    return {
+      relics: snapshotRelics(enc.shelf.relics, enc.turn, (r, t) => enc.shelf.isDrowned(r, t)),
+      ward: [...enc.enemy.ward].sort((a, b) => a - b).join(','),
+      wicks: enc.wicks,
+      hp: enc.enemy.hp,
+      logLen: enc.log.length,
+      reagentsFused: enc.shelf.reagents.filter((r) => r.fused).length,
+    };
+  }
+
   function commitSwap(swap: SwapMove): boolean {
     if (screen !== 'battle' || run.encounter.finished) return false;
+    const before = snapTurn();
     const outcome = run.encounter.resolveTurn(swap);
-    if (!outcome.legal) return false;
-    audio.playSfx('match');
-    if (outcome.dischargedRelicUids.length > 0) audio.playSfx('relicDischarge');
-    if (outcome.siltAddedCols.length > 0) audio.playSfx('siltCompact');
+    if (!outcome.legal) {
+      audio.playCue('tile_invalid');
+      return false;
+    }
+    const after = snapTurn();
+    playTurnCues(
+      audio,
+      outcome,
+      before,
+      after,
+      run.encounter.log,
+      (uid) => {
+        const inst = run.encounter.shelf.relics.find((r) => r.uid === uid);
+        return inst ? Math.max(...inst.footprintLive.map((c) => c.y)) : 0;
+      },
+      run.encounter.ghost !== null,
+    );
+    audio.setCombatIntensity(run.encounter.enemy.hp / Math.max(1, run.encounter.enemy.maxHp));
     scene.spawnTurnShards(outcome);
     selectedTile = null;
     preview = null;
@@ -92,13 +121,11 @@ async function boot(): Promise<void> {
 
     if (run.encounter.finished) {
       if (run.encounter.won) {
-        audio.playSfx('victory');
+        if (run.mode !== 'endless' && run.checkpointIndex >= SIM.CHECKPOINTS - 1) audio.playCue('mus_run_won', { delay: 2.2 });
         if (!collection.defeatedEnemies.includes(run.encounter.enemy.def.id)) {
           collection.defeatedEnemies.push(run.encounter.enemy.def.id);
           saveCollection(collection);
         }
-      } else {
-        audio.playSfx('defeat');
       }
       screen = 'summary';
     }
@@ -108,7 +135,8 @@ async function boot(): Promise<void> {
 
   const actions: UiActions = {
     startRun(opts) {
-      audio.playSfx('uiClick');
+      audio.playCue('ui_confirm');
+      audio.setDailyMode(opts.mode === 'daily');
       run = new RunController({
         mode: opts.mode,
         kitId: opts.kitId,
@@ -126,7 +154,7 @@ async function boot(): Promise<void> {
     continueRun() {
       const loaded = loadSavedRun();
       if (!loaded) return;
-      audio.playSfx('uiClick');
+      audio.playCue('ui_confirm');
       run = loaded;
       screen = 'battle';
       selectedTile = null;
@@ -135,12 +163,12 @@ async function boot(): Promise<void> {
       sync();
     },
     openCollection() {
-      audio.playSfx('uiClick');
+      audio.playCue('page_codex');
       screen = 'collection';
       sync();
     },
     openTitle() {
-      audio.playSfx('uiClick');
+      audio.playCue('ui_back');
       screen = 'title';
       preview = null;
       selectedTile = null;
@@ -148,10 +176,12 @@ async function boot(): Promise<void> {
       sync();
     },
     toggleOptions() {
+      audio.playCue(showOptions ? 'ui_back' : 'ui_click');
       showOptions = !showOptions;
       sync();
     },
     toggleLog() {
+      audio.playCue('ui_click');
       showLog = !showLog;
       sync();
     },
@@ -163,6 +193,7 @@ async function boot(): Promise<void> {
       scene.resetCamera();
     },
     selectRelic(uid) {
+      if (uid !== null && uid !== selectedRelicUid) audio.playCue('relic_pickup');
       selectedRelicUid = uid;
       sync();
     },
@@ -171,7 +202,8 @@ async function boot(): Promise<void> {
       if (!best) return;
       selectedTile = { col: best.swap.x1, row: best.swap.y1 };
       preview = best.preview;
-      audio.playSfx('tilePick');
+      audio.playCue('preview_trace');
+      audio.playCue('tile_lift');
       sync();
     },
     confirmPreviewSwap() {
@@ -179,46 +211,49 @@ async function boot(): Promise<void> {
       commitSwap(preview.swap);
     },
     enterShop() {
-      audio.playSfx('shopBuy');
       run.completeCheckpoint();
+      audio.playCue('tithe_gain');
       screen = run.runOver ? 'summary' : 'shop';
       audio.setMusicMode('shop');
       sync();
     },
     buyRelic(slot) {
       if (run.buyRelicOffer(slot)) {
-        audio.playSfx('shopBuy');
+        audio.playCue('shop_buy');
+        audio.playCue('relic_snap', { delay: 0.25 });
         saveRunSummary(run);
         sync();
       }
     },
     buyReagent(slot) {
       if (run.buyReagentOffer(slot)) {
-        audio.playSfx('shopBuy');
+        audio.playCue('shop_buy');
+        audio.playCue('reagent_place', { delay: 0.25 });
         sync();
       }
     },
     buyShelfRow() {
       if (run.buyShelfRow()) {
-        audio.playSfx('relicPlace');
+        audio.playCue('tithe_gain');
+        audio.playCue('shelf_row_unlock', { delay: 0.15 });
         sync();
       }
     },
     rerollShop() {
       if (run.rerollShop()) {
-        audio.playSfx('uiClick');
+        audio.playCue('shop_reroll');
         sync();
       }
     },
     banishRelic(slot) {
       if (run.banishOffer(slot)) {
-        audio.playSfx('uiClick');
+        audio.playCue('shop_banish');
         sync();
       }
     },
     sellRelic(uid) {
       if (run.sellRelic(uid)) {
-        audio.playSfx('shopBuy');
+        audio.playCue('shop_sell');
         sync();
       }
     },
@@ -227,22 +262,26 @@ async function boot(): Promise<void> {
       if (!inst) return;
       const nextRot = (inst.rotation + 1) % 4;
       if (run.shelf.moveRelic(uid, inst.origin, nextRot)) {
-        audio.playSfx('relicPlace');
+        audio.playCue('relic_rotate');
         sync();
+      } else {
+        audio.playCue('relic_invalid');
       }
     },
     proceedNextCheckpoint() {
-      audio.playSfx('uiClick');
+      audio.playCue('ui_confirm');
       run.proceedToNextCheckpoint();
       screen = 'battle';
       selectedTile = null;
       selectedRelicUid = null;
       preview = null;
       audio.setMusicMode(run.encounter.ghost ? 'ghost' : 'combat');
+      audio.setCombatIntensity(1);
       saveRunSummary(run);
       sync();
     },
     selectPalette(paletteId) {
+      audio.playCue('unlock');
       collection = { ...collection, selectedPaletteId: paletteId };
       saveCollection(collection);
       sync();
@@ -257,11 +296,19 @@ async function boot(): Promise<void> {
         if (dist === 1) {
           const swap: SwapMove = { x1: selectedTile.col, y1: selectedTile.row, x2: col, y2: row };
           if (commitSwap(swap)) return;
+          if (selectedTile.col !== col || selectedTile.row !== row) audio.playCue('tile_invalid');
         }
+      }
+      if (selectedTile && selectedTile.col === col && selectedTile.row === row) {
+        selectedTile = null;
+        preview = null;
+        audio.playCue('tile_drop');
+        sync();
+        return;
       }
       selectedTile = { col, row };
       preview = null;
-      audio.playSfx('tilePick');
+      audio.playCue('tile_lift');
       sync();
     },
     onHoverBoardTile(col, row) {
@@ -270,6 +317,7 @@ async function boot(): Promise<void> {
       if (dist === 1) {
         const swap: SwapMove = { x1: selectedTile.col, y1: selectedTile.row, x2: col, y2: row };
         const p = computeFallPreview(run.encounter, swap);
+        if (p.legal && !preview) audio.playCue('preview_trace');
         preview = p.legal ? p : null;
         sync();
       }
@@ -278,13 +326,35 @@ async function boot(): Promise<void> {
       commitSwap(swap);
     },
     onSelectRelic(uid) {
+      if (uid !== null && uid !== selectedRelicUid) audio.playCue('relic_pickup');
+      else if (uid === null && selectedRelicUid !== null) audio.playCue('relic_lock');
       selectedRelicUid = uid;
-      if (uid !== null) audio.playSfx('tilePick', 0.85);
       sync();
     },
     onClickShelfCell() {
       // Handled via onSelectRelic
     },
+  });
+
+  // UI hover / disabled feedback (delegated so every button, pill and tab is covered).
+  let lastHover: Element | null = null;
+  uiEl.addEventListener('pointerover', (e) => {
+    const t = (e.target as HTMLElement | null)?.closest('button, .pill');
+    if (!t || t === lastHover) return;
+    lastHover = t;
+    if (!(t as HTMLButtonElement).disabled) audio.playCue('ui_move');
+  });
+  uiEl.addEventListener(
+    'pointerdown',
+    (e) => {
+      const t = (e.target as HTMLElement | null)?.closest('button');
+      if (t && (t as HTMLButtonElement).disabled) audio.playCue('ui_disabled');
+    },
+    true,
+  );
+  uiEl.addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement | null)?.closest('[data-testid="collection-screen"] .pill');
+    if (t) audio.playCue('page_codex');
   });
 
   window.addEventListener('keydown', (e) => {
@@ -294,7 +364,8 @@ async function boot(): Promise<void> {
   });
 
   function sync(): void {
-    if (screen !== 'title' && screen !== 'collection') void scene.ensureArt();
+    if (screen !== 'title') void scene.ensureArt();
+    scene.setScreenMode(screen);
     scene.syncState(run.encounter, selectedTile, selectedRelicUid, preview);
     render(
       h(App, {
@@ -330,6 +401,7 @@ async function boot(): Promise<void> {
     }),
     getStats: () => scene.getStats(),
     ensureArt: () => scene.ensureArt(),
+      getAudioCues: () => audio.getPlayedCues(),
     startRun: (opts) =>
       actions.startRun({
         mode: opts?.mode ?? 'standard',
