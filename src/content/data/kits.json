@@ -1,0 +1,187 @@
+{
+  "_what": "The five starting kits of docs/DESIGN.md 11, as reviewable data. A kit is the shelf a run begins with: a shelf depth, and two relics already placed on it.",
+  "_why_json_and_not_tres": [
+    "Same argument as content/relics.json and content/rules.json. A kit carries no sub-resources and no effect ops - it is two relic ids, two cells and two rotations - so there is nothing here that a .tres would protect and a great deal that a .tres would obscure.",
+    "It also has to be checked against content/relics.json by id, which is a one-line lint over two JSON files and an engine round-trip over two resource trees. Keeping the source in JSON keeps that check cheap enough to run on every commit."
+  ],
+  "_a_kit_is_a_closed_circuit_first_and_a_shelf_second": [
+    "docs/DESIGN.md 11: each kit is 'a different closed two-relic circuit with a different starting shelf shape'. The circuit is the load-bearing half. Lint L1 forbids a relic from thirsting the type it signs, which is what makes a shelf a thing you WIRE rather than a thing you FILL; a kit is the first demonstration of that, so a kit whose two relics do not feed each other is not a kit, it is two relics.",
+    "Closed means both directions: relic A's `sign` appears in relic B's `thirst` AND relic B's `sign` appears in relic A's `thirst`. A one-way pair would still be a circuit in the loose sense - one relic feeds the other and the other feeds nothing - but it teaches half the lesson and it dies the moment the fed relic fills up. Every kit below closes in both directions, and `_circuit` states the pair.",
+    "THE COLUMN CONSTRAINT, which is easy to miss and fatal: an undrowned relic pushes its sign type into the refill weighting OF ITS OWN COLUMNS ONLY (docs/DESIGN.md 2, 4.4). So two relics that share no column cannot feed each other however well their signs and thirsts match on paper. Every kit below places its two relics so that they OVERLAP IN AT LEAST ONE COLUMN, and `_circuit` names that column. This is a placement rule, not a relic rule, and no lint over content/relics.json can catch it."
+  ],
+  "_coordinates": [
+    "`origin` is `[column, shelf_row]` in the design's 1-BASED notation, so docs/DESIGN.md 12.1's '(4,S1)' is written `[4, 1]`. core/constants.gd is explicit that the engine is 0-indexed internally and that the log renders 1-based 'because that is what docs/DESIGN.md prints'; a kit is transcribed from the design by a human, so it is authored in the notation the design prints and the compiler subtracts 1 from each component to reach Sim's `Vector2i(col, row)`.",
+    "The shelf is top-anchored: row 1 is S1, directly under the brass lip, and row increases downward toward S6. Columns run 1..7 and the shelf is 7 wide, permanently.",
+    "`origin` is the TOP-LEFT of the relic's bounding box AFTER rotation, because core/shelf.gd's `placed_cells()` rotates the footprint and then re-normalises it to (0,0) before adding the origin. So the origin of a rotated relic is not the cell the unrotated relic's origin landed on - it is the corner of the new silhouette."
+  ],
+  "_rotation": "Quarter-turns, as passed to `Shelf.place()`. 0 is the footprint as content/relics.json declares it - and note that '1x2' there means one column by two rows, i.e. VERTICAL, while '2x1' is horizontal. Rotation is clockwise on the shelf's y-down axis. A relic may only be authored at a rotation its shape's symmetry group permits (lint L10 derives `rot_allowed` from the shape and forbids authoring it): 1 for 1x1, 2 for the I-shapes, so the only non-zero rotation used below is a single turn on a two-cell bar.",
+  "_cells_is_documentation": "`_cells` restates the absolute cells the relic ends up on, in the design's notation, so a reviewer can check a placement by eye without mentally running rotate-then-normalise. It is DERIVED and ADVISORY. The compiler must recompute the cells from `origin` and `rotation` and never trust this key; if it disagrees with the recomputation, `_cells` is the thing that is wrong.",
+  "_shelf_rows_is_3_for_every_kit_on_purpose": [
+    "docs/DESIGN.md 4.1 fixes it: 'Depth starts at 3 rows (21 cells) and is purchasable to 6 rows.' That is a property of the game, not of the kit, so no kit may vary it.",
+    "It would also break docs/DESIGN.md 11's first line - 'Content, never power. Nothing unlocked makes a future run numerically stronger.' A fourth row is not a sidegrade: it raises the silt cap from 1 to 2, opens depth band 2 to the whole shelf, and adds seven cells. A kit that shipped with one would be strictly the best kit.",
+    "So 'a different starting shelf SHAPE' is read as the shape the circuit OCCUPIES on the shelf - one column, a block, a sparse pair, a gapped column, a stair - and not as the shelf's dimensions. The five shapes below are genuinely different silhouettes with genuinely different intake geometry, which is where the variety the design is asking for actually lives."
+  ],
+  "_why_all_ten_relics_are_common": "Every relic used below is rarity 0 and in the run-one pool. Same clause as above: an unlocked kit that hands out an uncommon is a power unlock wearing a content unlock's clothes. Holding all five kits to commons also keeps them comparable to each other, so the choice between kits is a choice of SHAPE and CIRCUIT rather than of budget.",
+  "_the_five_circuits_are_five_different_type_pairs": [
+    "IRON-BONE, SALT-BONE, WAX-IRON, SALT-IRON, WAX-SALT. Those are exactly the five two-way circuits that the common tier of content/relics.json can close, which is a pleasing accident and also a real constraint: BONE-WAX has no rarity-0 relic that signs WAX and thirsts BONE, so it cannot be a starting kit at all.",
+    "The kits also walk five of the eight archetypes named in content/relics.json: A spine, B shelf, D engine, E fuse, G shovel. C plumbing is absent because a HOLLOW relic declares no sign and no thirst and therefore cannot be half of a circuit; F multiplier is absent because the only low-rarity relic that signs BLOOD is Iron Choirboy, which docs/DESIGN.md 6.4 lists as COMMON but which lint L8 forced to uncommon (see STATE.json, spec conflicts resolved)."
+  ],
+  "_unlock": "`trigger` is one of ALWAYS (available at install), FIRST_WIN (docs/DESIGN.md 11: 'Kit 2 at first win'), or VIGIL (kits 3-5 at Vigils II, IV and VI). `vigil` is the Vigil number and is 0 when the trigger is not VIGIL, rather than being omitted, so the field is always present and always an integer. `text` is the player-facing sentence in the Wake browser.",
+  "kits": [
+    {
+      "id": "acolyte",
+      "name": "The Acolyte",
+      "unlock": {
+        "trigger": "ALWAYS",
+        "vigil": 0,
+        "text": "Available from the first run."
+      },
+      "shelf_rows": 3,
+      "relics": [
+        {
+          "id": "knuckle_nail",
+          "origin": [4, 1],
+          "rotation": 0,
+          "_cells": ["(4,S1)"]
+        },
+        {
+          "id": "ossuary_wick",
+          "origin": [4, 2],
+          "rotation": 0,
+          "_cells": ["(4,S2)", "(4,S3)"]
+        }
+      ],
+      "_circuit": "Knuckle Nail signs IRON, Ossuary Wick thirsts IRON. Ossuary Wick signs BONE, Knuckle Nail thirsts BONE. Closed in column 4.",
+      "_shape": "A spine. Three cells in one column, no gaps.",
+      "_why": [
+        "Transcribed from docs/DESIGN.md 12.1, which specifies this kit exactly - the relics, the cells and the reason. It is not authored and must not be rebalanced here.",
+        "It is stacked in one column deliberately (docs/DESIGN.md 4.1): 'overflow must be visible in the first ninety seconds', and one column is the only arrangement where a single match makes a mote pass THROUGH a full relic and keep going. Because the Nail's threshold is 2, a bone three-match in column 4 overflows on turn one - two motes drunk, one continuing past the Wick, which thirsts iron rather than bone, to become the player's first grain of sediment. Overflow, thirst-mismatch and sediment are all on screen before the first minute is out.",
+        "Archetype A, the spine. The kit every other kit is a deviation from."
+      ]
+    },
+    {
+      "id": "verger",
+      "name": "The Verger",
+      "unlock": {
+        "trigger": "FIRST_WIN",
+        "vigil": 0,
+        "text": "Win a run."
+      },
+      "shelf_rows": 3,
+      "relics": [
+        {
+          "id": "brass_lectern",
+          "origin": [3, 1],
+          "rotation": 0,
+          "_cells": ["(3,S1)", "(4,S1)"]
+        },
+        {
+          "id": "the_dry_lip",
+          "origin": [3, 2],
+          "rotation": 0,
+          "_cells": ["(3,S2)", "(4,S2)"]
+        }
+      ],
+      "_circuit": "The Brass Lectern signs SALT, The Dry Lip thirsts SALT. The Dry Lip signs BONE, The Brass Lectern thirsts BONE. Closed in columns 3 AND 4.",
+      "_shape": "A block. Two wide relics squared off, two columns by two rows, all of it shallow.",
+      "_why": [
+        "The Acolyte inverted. Where the Acolyte is one column three deep, the Verger is two columns two deep, so it is the same four-ish cells arranged to broadcast rather than to concentrate - docs/DESIGN.md 4.3's 'wide catches broadly and shallowly' as a starting position rather than as a tooltip.",
+        "It is the only kit whose circuit closes in BOTH of its columns, which is what makes it the right first unlock: it is the most forgiving kit in the set, because either column alone still runs the loop. The cost is that nothing is deeper than S2, so nothing is ever worth more than one charge per mote, and the player has to buy depth to make it scale.",
+        "Both relics scale on DISTINCT_COLUMNS and both dig - The Dry Lip's SEDIMENT -2 keeps the two columns it spans clear. Archetype B, the shelf."
+      ]
+    },
+    {
+      "id": "bellwright",
+      "name": "The Bellwright",
+      "unlock": {
+        "trigger": "VIGIL",
+        "vigil": 2,
+        "text": "Clear Vigil II."
+      },
+      "shelf_rows": 3,
+      "relics": [
+        {
+          "id": "iron_bramble",
+          "origin": [4, 1],
+          "rotation": 0,
+          "_cells": ["(4,S1)"]
+        },
+        {
+          "id": "guttered_stub",
+          "origin": [4, 2],
+          "rotation": 0,
+          "_cells": ["(4,S2)"]
+        }
+      ],
+      "_circuit": "Iron Bramble signs WAX, Guttered Stub thirsts WAX. Guttered Stub signs IRON, Iron Bramble thirsts IRON. Closed in column 4.",
+      "_shape": "Two single cells in one column, and nineteen empty ones. The sparsest kit in the set, and the emptiness is the kit.",
+      "_why": [
+        "Archetype D, the engine. Iron Bramble is GROWING: it takes a new cell every second time it fires, LEFT first, then RIGHT, then DOWN, and if there is no room it cracks instead. Starting it at (4,S1) with (3,S1) empty means the first growth is guaranteed to succeed and guaranteed to be visible - and the second and third are not, which is the lesson. Packing tight is the instinct every bag game installs, and this kit is the one that punishes it.",
+        "Two 1x1s and the lowest combined threshold of any kit (3 and 2) make it the fastest kit to first discharge, which is the sidegrade it trades its thinness for.",
+        "Neither relic can drown: at 3 rows the silt cap is 1 and silt never covers the top two rows, so S1 and S2 are permanently dry. The kit that most needs empty space is also the one that can afford to leave the deep row empty."
+      ]
+    },
+    {
+      "id": "sexton",
+      "name": "The Sexton",
+      "unlock": {
+        "trigger": "VIGIL",
+        "vigil": 4,
+        "text": "Clear Vigil IV."
+      },
+      "shelf_rows": 3,
+      "relics": [
+        {
+          "id": "rusting_transept",
+          "origin": [3, 1],
+          "rotation": 0,
+          "_cells": ["(3,S1)", "(4,S1)"]
+        },
+        {
+          "id": "the_white_ledge",
+          "origin": [3, 3],
+          "rotation": 0,
+          "_cells": ["(3,S3)"]
+        }
+      ],
+      "_circuit": "The Rusting Transept signs SALT, The White Ledge thirsts SALT. The White Ledge signs IRON, The Rusting Transept thirsts IRON. Closed in column 3.",
+      "_shape": "A gapped column. A wide relic on the lip, a single deep cell three rows under one of its two mouths, and (3,S2) deliberately left empty between them.",
+      "_why": [
+        "The only kit with a hole in it, and the hole is the teaching. A mote falls the whole column and is offered to every maw it passes; an empty cell costs it nothing. So the gap is free, and what it buys is DEPTH BAND - The White Ledge sits at S3, which is band 2, so every mote it drinks is worth 2 charge instead of 1, and its tally doubles when all its maws are band 2 or deeper. The design's 'deep is strong and deep drowns first' with both halves live at once: S3 is also the only row silt can reach at 3 rows.",
+        "The Ledge answers that itself. Its SILT -1 shovels the row it is standing in, and its own relic text is blunt about where it belongs: 'Put it deep. It is the only thing down there that likes being buried.'",
+        "Archetype E, the fuse, and G, the shovel. The Rusting Transept is WANING - it sheds a cell every second firing and hands back +4 temper when the last of it goes - so this kit is the one that is strongest at the start and expects to be rebuilt around the Ledge. It also carries PIERCE, so its tally ignores Ward while it lasts."
+      ]
+    },
+    {
+      "id": "chandler",
+      "name": "The Chandler",
+      "unlock": {
+        "trigger": "VIGIL",
+        "vigil": 6,
+        "text": "Clear Vigil VI."
+      },
+      "shelf_rows": 3,
+      "relics": [
+        {
+          "id": "hollow_span",
+          "origin": [3, 1],
+          "rotation": 0,
+          "_cells": ["(3,S1)", "(4,S1)"]
+        },
+        {
+          "id": "the_slow_burn",
+          "origin": [4, 2],
+          "rotation": 1,
+          "_cells": ["(4,S2)", "(5,S2)"]
+        }
+      ],
+      "_circuit": "The Hollow Span signs WAX, The Slow Burn thirsts WAX. The Slow Burn signs SALT, The Hollow Span thirsts SALT. Closed in column 4 ONLY - columns 3 and 5 are outriggers that catch but are not fed.",
+      "_shape": "A stair. Two horizontal bars offset by one column, S1 and S2, spanning three columns between them.",
+      "_why": [
+        "The last kit and the most spatially demanding, because it is the only one whose circuit closes in a single column while the relics themselves span three. Column 4 is the whole engine; columns 3 and 5 are mouths that eat whatever the board sends and give nothing back to the loop. That is docs/DESIGN.md 4.5's first clause - a layout's value is a function of the SET OF COLUMNS each relic occupies - stated as a starting position: slide either bar one column and the kit stops being a circuit at all.",
+        "It is also the only kit that ships a relic rotated. The Slow Burn is authored as a 1x2, a TALL relic that wants a column; laying it flat converts its one deep mouth into two shallow ones and converts 'wants vertical' into 'wants horizontal', which is exactly the lever docs/DESIGN.md 4.2 calls this game's joker-reordering. A player who rotates it back upright at (4,S2) still has a circuit - a narrower, deeper one - and that is the kit's first real decision.",
+        "Archetype G, the shovel, and H, the clock. The Hollow Span's SEDIMENT -2 digs the two columns it bridges, and the column it shares with The Slow Burn runs salt-heavy in both directions, so undrunk salt scours what silt does accumulate. The Slow Burn scales on MEMORY - it pays for the habit rather than the moment - which is why this kit is the one gated behind Vigil VI."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "_doc": [
+    "The twelve palettes docs/DESIGN.md \u00a711 ships and \u00a717 item 15 counts.",
+    "Written by scripts/palettes/build_palettes.py from GLOBAL_SEED; never by hand.",
+    "`tiles` is BONE, SALT, WAX, IRON, BLOOD in Sim.Tile order.",
+    "`worst_delta_e` is the smallest pairwise CIEDE2000 over both dichromat",
+    "models and all three deficiencies plus the trichromat case - the number",
+    "G8.8 (X2) asserts at >= 20. It is recorded here so the file states what it",
+    "was built to satisfy; the GATE re-derives it and never reads this field.",
+    "`luminance` is the gamma-encoded Rec.709 sum art/palette.gd computes, on",
+    "docs/DESIGN.md \u00a73.1's ladder, so every palette survives \u00a713.1's greyscale",
+    "test rather than only the default one."
+  ],
+  "global_seed": 20260814,
+  "tile_order": [
+    "BONE",
+    "SALT",
+    "WAX",
+    "IRON",
+    "BLOOD"
+  ],
+  "tally": "#EDE6D6",
+  "fervour": "#E0483B",
+  "target_delta_e": 22.0,
+  "palettes": [
+    {
+      "id": "reliquary",
+      "display_name": "Reliquary",
+      "unlock": "install",
+      "tiles": [
+        "#ECE5D4",
+        "#ABBDEF",
+        "#C39031",
+        "#5C6E7D",
+        "#932B36"
+      ],
+      "worst_delta_e": 22.064,
+      "luminance": [
+        0.8991,
+        0.7403,
+        0.5803,
+        0.4206,
+        0.2584
+      ],
+      "note": "The shipped default, verbatim from art/palette.gd, REPAIRED by docs/adr/0105: SALT was a cool violet off-white and BONE a warm one, so the pair separated only on the axis a tritanope does not have and measured dE00 10.90 there. The luminance ladder is untouched - only chroma moved - and the M2 goldens were re-baselined onto it deliberately."
+    },
+    {
+      "id": "ossuary",
+      "display_name": "Ossuary",
+      "unlock": "install",
+      "tiles": [
+        "#DDFB2D",
+        "#7BD0BD",
+        "#D576FF",
+        "#527A1F",
+        "#533C50"
+      ],
+      "worst_delta_e": 24.377,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "verdigris",
+      "display_name": "Verdigris",
+      "unlock": "install",
+      "tiles": [
+        "#D0FF27",
+        "#F4A5FF",
+        "#5EA491",
+        "#876E00",
+        "#4C31D1"
+      ],
+      "worst_delta_e": 25.298,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "emberfall",
+      "display_name": "Emberfall",
+      "unlock": "install",
+      "tiles": [
+        "#EBE1FF",
+        "#50E28F",
+        "#CF77FF",
+        "#3E8021",
+        "#8D2588"
+      ],
+      "worst_delta_e": 23.251,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "tallow",
+      "display_name": "Tallow",
+      "unlock": "seal",
+      "tiles": [
+        "#C8ECFF",
+        "#C0BEA4",
+        "#569BFF",
+        "#7C6D23",
+        "#1F496B"
+      ],
+      "worst_delta_e": 22.281,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "cinnabar",
+      "display_name": "Cinnabar",
+      "unlock": "seal",
+      "tiles": [
+        "#FFE1CB",
+        "#2FE2F2",
+        "#8EA027",
+        "#087ED4",
+        "#4C4417"
+      ],
+      "worst_delta_e": 23.331,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "hoarfrost",
+      "display_name": "Hoarfrost",
+      "unlock": "seal",
+      "tiles": [
+        "#E7E3FF",
+        "#FFAD9A",
+        "#7892FF",
+        "#6A697F",
+        "#5C3F13"
+      ],
+      "worst_delta_e": 24.538,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "saltglass",
+      "display_name": "Saltglass",
+      "unlock": "seal",
+      "tiles": [
+        "#E1FE02",
+        "#8BC5FF",
+        "#AC9544",
+        "#3D72B2",
+        "#5E3A42"
+      ],
+      "worst_delta_e": 24.562,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "thurible",
+      "display_name": "Thurible",
+      "unlock": "seal",
+      "tiles": [
+        "#E0E5FF",
+        "#FFAE8D",
+        "#7193FF",
+        "#716E37",
+        "#28494A"
+      ],
+      "worst_delta_e": 25.629,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "nightsoil",
+      "display_name": "Nightsoil",
+      "unlock": "seal",
+      "tiles": [
+        "#9DFFBE",
+        "#FFA6D6",
+        "#8DA21B",
+        "#386BFF",
+        "#354C08"
+      ],
+      "worst_delta_e": 24.048,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "wintergrave",
+      "display_name": "Wintergrave",
+      "unlock": "seal",
+      "tiles": [
+        "#DFFF00",
+        "#39E0E3",
+        "#FF767E",
+        "#4A66FF",
+        "#6C3267"
+      ],
+      "worst_delta_e": 23.995,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    },
+    {
+      "id": "lantern",
+      "display_name": "Lantern",
+      "unlock": "seal",
+      "tiles": [
+        "#E4E9C6",
+        "#8EC4FF",
+        "#AD9633",
+        "#42729D",
+        "#6C363D"
+      ],
+      "worst_delta_e": 24.507,
+      "luminance": [
+        0.9,
+        0.74,
+        0.58,
+        0.42,
+        0.26
+      ]
+    }
+  ]
+}

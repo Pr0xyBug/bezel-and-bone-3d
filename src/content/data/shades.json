@@ -1,0 +1,451 @@
+{
+  "_what": "The six shipped SHADE builds of docs/DESIGN.md 8.1 - the synthetic opponents the ghost gauntlet falls back to when the player's Wake pool holds fewer than three live Wakes. A SHADE is a WAKE: the same schema, the same fields, loadable by core/ghost.gd's `from_wake()` with no special case. It is authored rather than captured, and that is the only difference.",
+  "_why_json_and_not_tres": [
+    "Same argument as content/relics.json, content/rules.json and content/kits.json. A SHADE carries no sub-resources and no effect ops - it is relic ids, absolute cells, rotations and integers - so there is nothing here a .tres would protect and a great deal it would obscure.",
+    "The stronger reason is specific to this file: a WAKE is a JSON document on disk (docs/DESIGN.md 8.1 writes it to `user://wakes/`), and a SHADE has to be loadable as one. Authoring the fallbacks in the same format the real thing uses means the backfill path and the capture path exercise the SAME loader. If SHADEs were resources, `Ghost.from_wake()` would have a second entry point that no captured Wake ever travels, and gate G5.4's backfill clause would be proving a code path the player never reaches.",
+    "It also has to be checked against content/relics.json by id, which is a one-line lint over two JSON files."
+  ],
+  "_this_is_not_optional_content": [
+    "docs/PHASES.md G5.5 states the stakes and they are easy to under-rate. A Wake is captured only at the end of a run that clears CHECKPOINT 6 OR BETTER (docs/DESIGN.md 8.1), while the ghost slot first appears at CHECKPOINT 3 (docs/DESIGN.md 12.2, and content/enemies.json marks checkpoints 3, 6 and 9 as ghost slots).",
+    "So on a fresh install EVERY ghost encounter is a SHADE until the player first clears checkpoint 6, and a first run that dies at checkpoint 4 or 7 or 9 has met nothing else. These six ARE the ghost gauntlet as new players meet it. Every other authored content type in this game is gated by M3; this one is gated here."
+  ],
+  "_a_shade_is_a_wake_and_carries_every_field_8_1_specifies": [
+    "`version`, `schema`, `seed`, `reached`, `shelf`, `reagents`, `peak_fervour`, `peak_turn_damage`, `captured_utc`. Every one is present on every build below, spelled as docs/DESIGN.md 8.1 spells it, because gate G5.3 asserts that list against a written Wake and a SHADE that answered a different schema would be a second format wearing the first one's name.",
+    "`id` and `name` are the two additions. A captured Wake has neither - it is identified by its seed and its archetype is derived - but a SHADE is authored content that has to be referenced, sorted and named in the Wake browser, so it carries a stable id. `core/shade_library.gd` sorts on `id`, and the builds are written below in that same order so file order and load order cannot drift.",
+    "Keys beginning with an underscore are DOCUMENTATION. They are advisory, they are derived from the fields above them, and no loader may read them. Where an underscore key disagrees with the data it describes, the underscore key is the thing that is wrong."
+  ],
+  "_coordinates_are_0_based_and_absolute_unlike_kits_json": [
+    "THIS IS THE TRAP IN THIS FILE. content/kits.json authors placements in the design's 1-BASED notation, because a kit is transcribed by a human from docs/DESIGN.md 12.1's '(4,S1)'. A WAKE IS NOT. A Wake is written by the engine out of `RelicInstance.footprint_live`, which core/relic_instance.gd documents as 'Live footprint in SHELF coordinates (absolute, not relative to an origin)', and core/ghost.gd's `from_wake()` reads each pair straight into a `Vector2i` and indexes columns with it.",
+    "So `cells` here is 0-BASED: column 0..6, row 0..5, +x right and +y DOWN toward S6. Design notation '(4,S1)' is `[3, 0]` in this file. There is no origin and no rotate-then-normalise step to run in your head - the cells are the cells.",
+    "`rot` is still recorded, because docs/adr/0008's layout signature has to tell a 1x3 from a 3x1 and because `Shelf.place()` needs it on any re-placement. It is asserted rather than decorative: for every relic below, `Shelf.placed_cells(def, min_corner(cells), rot)` reproduces `cells` exactly, which is docs/PHASES.md G5.5's 'footprints consistent with rotation' clause. Two relics are authored at `rot: 1` on purpose (`iron_choirboy` in The Verdigris Press, `descending_ossuary` in The Ossuary Rank) so that clause is not vacuous."
+  ],
+  "_footprint_live_equals_cells_for_an_authored_build": "docs/DESIGN.md 8.1's example carries both and they are identical there too. They differ only for a relic that has GROWN or WANED during the run it was captured from: `cells` is the placement, `footprint_live` is the shape at the moment of capture. Nothing below has ever fired, so the two are equal by construction, and they are both written out rather than one derived from the other because the loader must be able to tell a build that never grew from a build whose growth was dropped.",
+  "_what_loading_one_actually_changes": [
+    "docs/DESIGN.md 8.2's five derived rules, restated because they are what make an authored SHADE mean something different from the same shelf in a player's hands. core/ghost.gd implements them.",
+    "THIRST: ghost relics thirst EVERYTHING. So a SHADE's `sign` and `thirst` columns are dead information - the circuit that lint L1 forces on a player's shelf does not exist here, and a SHADE must not be authored as though it did. What replaces the circuit as the thing being authored is COLUMN COVERAGE.",
+    "THRESHOLD: the saved value HALVED, ROUNDED UP (`maxi(1, ceili(thr / 2.0))`). Every `_ghost_thresholds` key below is that arithmetic already done, so a reviewer can see the fight rather than the roster.",
+    "TEMPER: FROZEN at the captured value. See `_temper_is_authored_and_why_the_number_matters`.",
+    "DISCHARGE: `SILT(+1)` in the relic's own columns and `WICK(-1)`. Never HP damage. The relic's OWN effect ops never run, which is why a SHADE is authored on geometry and thresholds rather than on what its relics say they do.",
+    "DROWNING: judged against YOUR silt and YOUR shelf depth, never the ghost's. See `_depth_is_the_power_dial`."
+  ],
+  "_one_relic_per_column_and_this_is_the_authoring_law": [
+    "docs/DESIGN.md 8.2 says a mote is drunk by 'the ghost's relic occupying column c' - SINGULAR - and core/ghost.gd's `relic_in()` implements exactly that, returning the first relic whose columns contain c. A second relic in the same column is therefore never offered a mote, never charges, and never discharges. It is inert.",
+    "So a SHADE with stacked columns is a build with dead relics in it, and dead relics are the one thing authored content may not contain. EVERY BUILD BELOW PLACES AT MOST ONE RELIC IN ANY COLUMN, and `_columns` states the coverage so it can be checked by eye as well as by the packing probe.",
+    "This is also the reading that is STABLE if the ambiguity is later resolved the other way. If 'the ghost's relic in column c' ever became 'every ghost relic in column c', a stacked SHADE would silently double in strength, while these six would not move at all.",
+    "The consequence is a hard ceiling of seven live relics, and a tighter one for wide builds: a shelf of 2-cell bars fits three of them across seven columns and no more. The Long Table has three relics for that reason and not because it is unfinished."
+  ],
+  "_no_hollow_relic_appears_in_any_build": "A HOLLOW relic declares no sign, no thirst and `threshold: 0` - content/relics.json has six in the run-one pool. Under docs/DESIGN.md 8.2 a ghost relic already thirsts everything, so hollowness buys nothing, and `maxi(1, ceili(0 / 2.0))` turns a threshold of 0 into a threshold of ONE. A hollow SHADE relic would therefore discharge on the first grain that reached its column, every turn, forever - the strongest possible ghost relic, produced by the weakest possible player relic. That is a defect wearing an archetype's clothes, so archetype C (plumbing) is not among the six and no HOLLOW relic is used.",
+  "_depth_is_the_power_dial_and_it_runs_the_opposite_way_to_intuition": [
+    "A ghost relic drowns when `cell.y >= your_shelf_rows - your_silt[col]` (core/relic_instance.gd `is_drowned`, called by core/ghost.gd against the PLAYER's silt array and the PLAYER's row count). A drowned ghost relic cannot drink and cannot fire.",
+    "So depth on the ghost's shelf is FRAGILITY, not strength. It is the reverse of what depth means on yours, where deep is where the band multipliers live. A SHADE authored in rows 0-1 cannot be buried at all while the player's shelf is 3 rows (silt caps at 1 there, so only row 2 is ever under silt); a SHADE with cells at row 4 or 5 switches off the moment that column takes a grain of silt.",
+    "That is the counterplay docs/DESIGN.md 8.2 promises - 'you can bury your own past self' - and it is the dial that separates the six builds without touching a threshold. The Fevered Martyr sits entirely in rows 0-1 and is unburiable; The Sunken Spine hangs four relics below row 1 and can be switched off column by column."
+  ],
+  "_temper_is_authored_and_why_the_number_matters": [
+    "Temper is raised ONLY by iron motes arriving at a relic (core/relic_instance.gd), so it is a record of how much iron a build routed to one address over a whole run - it cannot be bought and a random policy cannot produce it. docs/DESIGN.md 8.2 FREEZES it at capture, so a ghost's temper is the single number in a Wake that says how long and how well the build that made it actually ran.",
+    "Each build's `_temper` key says what its distribution represents. Two patterns recur and both are deliberate: temper falls with depth within a column, because a mote meets the shallow maws first; and a build that thirsts SALT or BLOOD rather than IRON carries almost none, which is why The Brine Choir's numbers are the lowest in the file and The Verdigris Press's are the highest.",
+    "KNOWN LIMIT, recorded rather than designed around: core/ghost.gd's `discharge()` does not run a relic's effect ops, so frozen temper currently scales nothing during a ghost fight. It is still load-bearing in two places - docs/adr/0008's layout signature counts a ghost relic's frozen temper as its sixth item (docs/PHASES.md G5.1 says so explicitly), and the Wake browser prints it - so the values here are chosen to be meaningful and are never to be treated as free."
+  ],
+  "_reagents_are_empty_on_every_build_and_that_is_a_decision": "core/ghost.gd's `from_wake()` reads only `shelf`. docs/DESIGN.md 8.2's five derived rules say nothing about reagents, and nothing in the ghost path sockets, beds, bridges or fuses one. An authored reagent would therefore be silently dropped on load - a piece of content that reads as present, reviews as present, and does nothing - which is precisely the fails-green failure mode this repository keeps finding. The field is present because 8.1 specifies it, and it is empty because an empty array is the only honest value until a ghost has reagent semantics.",
+  "_version_and_the_retirement_that_must_not_reach_these": [
+    "`version` is the build version from `project.godot` (`config/version`). docs/DESIGN.md 8.1 retires a Wake 'whose version predates the current balance-affecting build' to an archive folder and never selects it again, and docs/PHASES.md G5.4 asserts that retirement.",
+    "A SHADE cannot be stale by construction: it ships INSIDE the build, so its version is always the running build's version. It is also not a file in `user://wakes/` and takes no pool slot. Retirement is a rule about the player's captured pool and must not be applied to the backfill - a version sweep that archived the SHADEs would empty the fallback and leave the ghost slot with nothing to load, which is the 'ghost pools rot silently' failure the version tag exists to prevent, arriving through the door built to stop it.",
+    "If `config/version` is bumped, this field is bumped with it in the same commit. It is one string, six times."
+  ],
+  "_seed_reached_and_the_two_trophy_numbers": [
+    "`seed` on a captured Wake is the seed of the run that produced it, and the loss screen shares it. A SHADE has no run behind it, so its seed is an authored constant - fixed, distinct, and never regenerated, because docs/PHASES.md G5.1 hashes a ghost from its Wake file and a seed that moved would move the chain.",
+    "`reached` is the checkpoint the build cleared, and it is the difficulty label of the set: 6 is the floor (below it no Wake is written at all) and 10 is a completed run. The six span 6 to 10 so the backfill does not present six opponents of one strength.",
+    "`peak_fervour` and `peak_turn_damage` are trophy-case numbers for the Wake browser (docs/DESIGN.md 8.3). They are authored to be consistent with the build that carries them - The Fevered Martyr, whose five relics all thirst BLOOD, peaks near the top of the Fervour range, and The Long Table, which drinks no blood at all, barely leaves 1.0 - and against content/enemies.json's HP curve, so a peak turn is a plausible fraction of the checkpoint it was recorded at.",
+    "`captured_utc` is authored, not captured. It exists so the browser has a stable secondary sort and so the field is well-formed; it is not evidence of anything and no gate may read it as a time."
+  ],
+  "_the_six_dominant_tags_the_choice_and_the_exclusions": [
+    "docs/DESIGN.md 8.1 authors the six 'to cover the six broadest archetypes', and docs/PHASES.md G5.5 makes that checkable: two SHADEs collapsing onto one dominant tag is a content defect, because the dominant tag also selects the ghost's Rule (8.3) and duplicate dominants would make two of six ghosts play identically.",
+    "THE SIX, each strictly dominant with no tie: TALL (The Sunken Spine), WIDE (The Long Table), IRON (The Verdigris Press), SALT (The Brine Choir), BLOOD (The Fevered Martyr), BONE (The Ossuary Rank). `_tag_counts` on each build shows the whole distribution, so the margin is reviewable rather than asserted.",
+    "IRON, SALT and BLOOD are not negotiable: they are exactly the three tags docs/DESIGN.md 8.3 maps to a Rule, and without all three a fresh install could never see all three ghost Rules. TALL and WIDE are the two broadest tags in the roster (24 and 23 of 72; 18 and 10 of the 46-relic run-one pool) and they are the only two that change HOW A GHOST OCCUPIES YOUR COLUMNS, which under 8.2 is the ghost's entire mechanical surface. BONE is the broadest remaining element, and docs/DESIGN.md 14.2 already treats a relic's dominant ELEMENTAL tag as an identity axis ('a relic's material is a function of its dominant elemental tag, so a bone relic is genuinely a different substance from an iron one').",
+    "EXCLUDED, with reasons, because the exclusions are the argument. C plumbing / HOLLOW: degenerate, see `_no_hollow_relic_appears_in_any_build`. D engine / GROWING and E fuse / WANING: a ghost never grows and never sheds - 8.2 freezes temper and lists no Kindle among the machinery a ghost reuses - so a GROWING- or WANING-dominant Wake plays identically to the same packing without the tag, and an archetype that does not survive capture is not an archetype a SHADE can carry. H clock / WAX: a ghost's discharge already does `WICK(-1)` in every build, so the wax archetype is the thing every ghost already is. DEEP and PILLAR: a ghost relic's ROW does not decide what it drinks - 8.2 hands it every mote that reaches the floor of its column, at any depth - so depth is a fragility dial (see above) rather than an identity.",
+    "GROWING and WANING relics still APPEAR below, in four of the six builds. What is excluded is their DOMINANCE, not their presence: they are what a real captured build looks like, and a SHADE with none of them would be recognisably synthetic."
+  ],
+  "_dominant_tag_is_computed_over_all_twelve_tags": [
+    "`_dominant_tag` below is the strict maximum over ALL twelve `Sim.Tag` values, counting each relic once per tag it carries. That is what 'dominant tag' means in docs/DESIGN.md 8.3 and what 'archetype' means in 8.1, and it is the assertion docs/PHASES.md G5.5 is checking.",
+    "IT IS NOT THE SAME FUNCTION AS `Ghost.archetype_tag()`. That method returns the dominant tag AMONG THE THREE THAT MAP TO A RULE (core/ghost.gd's `TAG_RULE`: IRON, BLOOD, SALT), so its range is four values - three tags and 'none'. Six distinct archetypes cannot be expressed through a four-valued function, so a G5.5 implementation that checked distinctness with `archetype_tag()` would be unsatisfiable by any six builds whatever. It is recorded here rather than worked around: `_dominant_tag` is the twelve-tag answer and `_rule_tag` is the three-tag one, and both are stated on every build.",
+    "`_rule_tag` is authored to a STRICT margin as well, so no build depends on core/ghost.gd's tiebreak, and the three Rules are distributed 2/2/2 across the six - the flattest distribution three Rules can have over six opponents. The Rule sentences are docs/DESIGN.md 8.3's own: IRON -> sediment compacts at 3 grains instead of 4 (The Grinding Mill); BLOOD -> Fervour caps at +0.20 this fight (The Fever); SALT -> salt scours sediment before silt.",
+    "ONE MISMATCH, recorded and NOT resolved here because docs/PHASES.md G5.7 owns it: 8.3's SALT sentence, 'salt scours sediment before silt', is a PRIORITY. The nearest rule in the 20-rule corpus is The Sealed Choir, 'salt motes do not scour silt this fight (they still scour sediment)', which is a BAN. core/ghost.gd maps SALT to `SEALED_CHOIR`. The two are not the same sentence, and G5.7 requires the ghost's Rule to agree with the corpus G3.5 lints."
+  ],
+  "shades": [
+    {
+      "id": "the_brine_choir",
+      "name": "The Brine Choir",
+      "version": "0.1.0",
+      "schema": 2,
+      "seed": 4471902,
+      "reached": 8,
+      "shelf": [
+        {
+          "id": "crumbling_pillar",
+          "cells": [[0, 2], [0, 3], [0, 4]],
+          "rot": 0,
+          "temper": 3,
+          "footprint_live": [[0, 2], [0, 3], [0, 4]]
+        },
+        {
+          "id": "salt_creeper",
+          "cells": [[1, 0]],
+          "rot": 0,
+          "temper": 5,
+          "footprint_live": [[1, 0]]
+        },
+        {
+          "id": "brine_font",
+          "cells": [[2, 1], [2, 2]],
+          "rot": 0,
+          "temper": 4,
+          "footprint_live": [[2, 1], [2, 2]]
+        },
+        {
+          "id": "scouring_rood",
+          "cells": [[3, 0], [4, 0], [5, 0]],
+          "rot": 0,
+          "temper": 2,
+          "footprint_live": [[3, 0], [4, 0], [5, 0]]
+        },
+        {
+          "id": "the_long_scour",
+          "cells": [[6, 1], [6, 2], [6, 3]],
+          "rot": 0,
+          "temper": 3,
+          "footprint_live": [[6, 1], [6, 2], [6, 3]]
+        }
+      ],
+      "reagents": [],
+      "peak_fervour": 1.15,
+      "peak_turn_damage": 355,
+      "captured_utc": "2026-08-09T12:00:00Z",
+      "_archetype": "G, the shovel.",
+      "_dominant_tag": "SALT",
+      "_tag_counts": "SALT 5, TALL 3, GROWING 2, WIDE 1, PILLAR 1, DEEP 1.",
+      "_rule_tag": "SALT (5 against IRON 0 and BLOOD 0) -> 'salt scours sediment before silt'.",
+      "_shelf_rows": 5,
+      "_columns": "All seven, one relic each: 0 / 1 / 2 / 3-5 / 6.",
+      "_ghost_thresholds": "crumbling_pillar 7->4, salt_creeper 3->2, brine_font 4->2, scouring_rood 5->3, the_long_scour 6->3.",
+      "_shape": "A trough. Two three-cell towers hanging off the outer columns into rows 2-4, a flat bar across the middle at row 0, and the shallow cells between them staggered so no two relics share a column.",
+      "_temper": "The lowest distribution in the file, 2 to 5, and that is the build's whole history: every one of its five relics thirsts SALT, so almost no iron was ever routed anywhere. A salt engine is cheap to run and it does not temper.",
+      "_why": [
+        "The shovel, and the build the SALT Rule was written for. Its two towers hang into rows 2, 3 and 4, which makes it the most burial-prone SHADE in the set - one grain of silt in column 0 or column 6 switches a three-threshold relic off - and its own Rule, salt scouring sediment before silt, is the thing that makes burying it hard. The ghost and its Rule are arguing about the same resource, which is what 8.3 means by a Rule 'answered by repacking'.",
+        "It covers all seven columns with five relics, so there is nowhere to dump waste, but four of the five sit at threshold 2 or 3 and fire often enough that the player can predict them. It is a pressure build rather than a spike build.",
+        "`reached: 8` and a peak turn of 355 against the 990 HP of checkpoint 7: a build that ground its way up rather than one that ever found a big turn."
+      ]
+    },
+    {
+      "id": "the_fevered_martyr",
+      "name": "The Fevered Martyr",
+      "version": "0.1.0",
+      "schema": 2,
+      "seed": 9315880,
+      "reached": 10,
+      "shelf": [
+        {
+          "id": "shedding_martyr",
+          "cells": [[0, 0], [1, 0], [0, 1], [1, 1]],
+          "rot": 0,
+          "temper": 7,
+          "footprint_live": [[0, 0], [1, 0], [0, 1], [1, 1]]
+        },
+        {
+          "id": "cabochon_censer",
+          "cells": [[2, 0]],
+          "rot": 0,
+          "temper": 9,
+          "footprint_live": [[2, 0]]
+        },
+        {
+          "id": "clotted_lamp",
+          "cells": [[3, 1]],
+          "rot": 0,
+          "temper": 6,
+          "footprint_live": [[3, 1]]
+        },
+        {
+          "id": "crimson_bezel",
+          "cells": [[4, 0], [5, 0], [4, 1], [5, 1]],
+          "rot": 0,
+          "temper": 5,
+          "footprint_live": [[4, 0], [5, 0], [4, 1], [5, 1]]
+        },
+        {
+          "id": "hollow_martyr",
+          "cells": [[6, 0], [6, 1]],
+          "rot": 0,
+          "temper": 8,
+          "footprint_live": [[6, 0], [6, 1]]
+        }
+      ],
+      "reagents": [],
+      "peak_fervour": 2.4,
+      "peak_turn_damage": 812,
+      "captured_utc": "2026-08-09T12:05:00Z",
+      "_archetype": "F, the multiplier.",
+      "_dominant_tag": "BLOOD",
+      "_tag_counts": "BLOOD 5, WANING 2, TALL 1, DEEP 1, WAX 1.",
+      "_rule_tag": "BLOOD (5 against IRON 0 and SALT 0) -> 'Fervour caps at +0.20 this fight'.",
+      "_shelf_rows": 3,
+      "_columns": "All seven, one relic each: 0-1 / 2 / 3 / 4-5 / 6.",
+      "_ghost_thresholds": "shedding_martyr 6->3, cabochon_censer 4->2, clotted_lamp 3->2, crimson_bezel 7->4, hollow_martyr 5->3.",
+      "_shape": "A closed lid. Two 2x2 blocks with single cells threaded between them, every cell in row 0 or row 1, nothing below.",
+      "_temper": "Middling and even, 5 to 9. Every relic thirsts BLOOD, so this build routed little iron for its length - but it is the longest run in the set, and ten checkpoints of stray iron still add up. The 2x2s carry the least because a block's lower row sees a mote only after the row above has refused it.",
+      "_why": [
+        "The strongest SHADE and the one the set is calibrated against. `reached: 10` is a completed run, and the encounter it produces is the hardest of the six for a reason that has nothing to do with its thresholds: EVERY CELL IS IN ROW 0 OR ROW 1, so it cannot be drowned. At three shelf rows the silt cap is 1 and only row 2 is ever buried; at six rows the cap is 3 and the line still stops at row 3. There is no state of your shelf that switches this ghost off.",
+        "That is the design's own counterplay removed on purpose, and it is paid for honestly: its two heaviest relics sit at ghost thresholds 3 and 4, the slowest in the file, and it covers all seven columns with only thirteen cells. It punishes waste steadily and never spikes.",
+        "Its Rule is The Fever, capping Fervour at +0.20 - the only multiplicative damage source in the game (content/enemies.json says so at checkpoint 9) - so the fight asks whether the other three sources were ever actually built. A build that answered the ghost by leaning harder on Fervour has answered nothing.",
+        "peak_fervour 2.40 is the highest in the file and is the build's own signature: five relics thirsting blood is what a Fervour build looks like from the inside."
+      ]
+    },
+    {
+      "id": "the_long_table",
+      "name": "The Long Table",
+      "version": "0.1.0",
+      "schema": 2,
+      "seed": 1206435,
+      "reached": 6,
+      "shelf": [
+        {
+          "id": "iron_choirboy",
+          "cells": [[0, 0], [1, 0]],
+          "rot": 0,
+          "temper": 13,
+          "footprint_live": [[0, 0], [1, 0]]
+        },
+        {
+          "id": "rusting_transept",
+          "cells": [[2, 2], [3, 2]],
+          "rot": 0,
+          "temper": 10,
+          "footprint_live": [[2, 2], [3, 2]]
+        },
+        {
+          "id": "scouring_rood",
+          "cells": [[4, 1], [5, 1], [6, 1]],
+          "rot": 0,
+          "temper": 4,
+          "footprint_live": [[4, 1], [5, 1], [6, 1]]
+        }
+      ],
+      "reagents": [],
+      "peak_fervour": 1.1,
+      "peak_turn_damage": 168,
+      "captured_utc": "2026-08-09T12:10:00Z",
+      "_archetype": "B, the shelf.",
+      "_dominant_tag": "WIDE",
+      "_tag_counts": "WIDE 3, IRON 2, SALT 1, WANING 1, GROWING 1.",
+      "_rule_tag": "IRON (2 against SALT 1 and BLOOD 0) -> 'sediment compacts at 3 grains instead of 4'.",
+      "_shelf_rows": 3,
+      "_columns": "All seven, one relic each: 0-1 / 2-3 / 4-6.",
+      "_ghost_thresholds": "iron_choirboy 3->2, rusting_transept 4->2, scouring_rood 5->3.",
+      "_shape": "A stair of three bars, one per row, walking left to right and down: two cells at row 0, three at row 1, two at row 2. Seven cells, seven columns, no cell above another.",
+      "_temper": "13 and 10 on the two IRON-thirsting bars and 4 on the salt one. This is the clearest reading of what temper records in the whole file: the two relics that drank iron carry it and the one that did not does not, and no other field in a Wake distinguishes them.",
+      "_why": [
+        "THREE RELICS IS THE ARCHETYPE, NOT AN OMISSION. The narrowest WIDE relic in the roster is two cells across, and at most one ghost relic per column is ever live (see `_one_relic_per_column_and_this_is_the_authoring_law`), so seven columns hold three bars and no more. 'The shelf' is few mouths, each broad; content/kits.json's Verger makes the same argument with two.",
+        "The weakest SHADE by design. `reached: 6` is the exact floor at which docs/DESIGN.md 8.1 writes a Wake at all, so this is the first build a player ever becomes: the one that just barely qualified. Something has to be, and the backfill presenting six equally-finished opponents would misrepresent the feature it stands in for.",
+        "What it still does well is deny you a dump. Seven cells cover seven columns, so there is no clean place to overflow, and its two-threshold bars fire early and often. Its weakness is its stair: `rusting_transept` sits at row 2 and drowns under a single grain of silt at three shelf rows, which removes two of its seven columns at once.",
+        "Its Rule is The Grinding Mill, sediment compacting at 3 instead of 4 - the same sentence content/enemies.json already gives the Brass Revenant at checkpoint 6, so a fresh install meets one consistent slot whether or not a Wake exists."
+      ]
+    },
+    {
+      "id": "the_ossuary_rank",
+      "name": "The Ossuary Rank",
+      "version": "0.1.0",
+      "schema": 2,
+      "seed": 2884017,
+      "reached": 7,
+      "shelf": [
+        {
+          "id": "brass_lectern",
+          "cells": [[0, 0], [1, 0]],
+          "rot": 0,
+          "temper": 8,
+          "footprint_live": [[0, 0], [1, 0]]
+        },
+        {
+          "id": "last_rib",
+          "cells": [[2, 1], [2, 2], [2, 3], [2, 4]],
+          "rot": 0,
+          "temper": 4,
+          "footprint_live": [[2, 1], [2, 2], [2, 3], [2, 4]]
+        },
+        {
+          "id": "creeping_rood",
+          "cells": [[3, 0]],
+          "rot": 0,
+          "temper": 7,
+          "footprint_live": [[3, 0]]
+        },
+        {
+          "id": "descending_ossuary",
+          "cells": [[4, 2], [5, 2]],
+          "rot": 1,
+          "temper": 5,
+          "footprint_live": [[4, 2], [5, 2]]
+        },
+        {
+          "id": "cabochon_censer",
+          "cells": [[6, 0]],
+          "rot": 0,
+          "temper": 6,
+          "footprint_live": [[6, 0]]
+        }
+      ],
+      "reagents": [],
+      "peak_fervour": 1.42,
+      "peak_turn_damage": 246,
+      "captured_utc": "2026-08-09T12:15:00Z",
+      "_archetype": "A spine crossed with B shelf - the plain build, and the one that most resembles what a first-run player actually assembles.",
+      "_dominant_tag": "BONE",
+      "_tag_counts": "BONE 4, TALL 2, GROWING 2, WIDE 1, WANING 1, BLOOD 1.",
+      "_rule_tag": "BLOOD (1 against IRON 0 and SALT 0) -> 'Fervour caps at +0.20 this fight'.",
+      "_shelf_rows": 5,
+      "_columns": "All seven, one relic each: 0-1 / 2 / 3 / 4-5 / 6.",
+      "_ghost_thresholds": "brass_lectern 3->2, last_rib 8->4, creeping_rood 3->2, descending_ossuary 5->3, cabochon_censer 4->2.",
+      "_shape": "A rank with one long drop. Four shallow pieces along row 0 and row 2, and a single four-cell column falling from row 1 to row 4 in the middle of the shelf.",
+      "_temper": "8 down to 4, falling with depth. `brass_lectern` on the lip carries the most and `last_rib`, whose four cells hang from row 1 to row 4, the least - a mote meets the shallow maws first and the deep ones get what is left.",
+      "_why": [
+        "The ordinary build, and the set needs one. It is the only SHADE assembled the way a player assembles a shelf under pressure: a couple of cheap wide pieces on the lip, one expensive long relic dropped down the middle, and whatever fit in the gaps. Five relics, ten cells, all seven columns, nothing clever.",
+        "It carries the one authored rotation that matters for review: `descending_ossuary` is a 1x2, which content/relics.json means as ONE COLUMN BY TWO ROWS, laid flat at `rot: 1` across columns 4 and 5. A build that rotates a tall relic to catch broadly is content/kits.json's Chandler argument, and it makes docs/PHASES.md G5.5's 'footprints consistent with rotation' clause a real check rather than a formality.",
+        "Its weakness is the drop. `last_rib` reaches row 4 and is worth four charge to bury, and the two relics at row 2 go with a second grain. Three of its seven columns can be switched off by silt that a careless player produces anyway.",
+        "`reached: 7` and a single BLOOD relic to carry the Rule. The Fevered Martyr earns The Fever with five blood relics; this build earns the same sentence with one, which is exactly how a derived Rule behaves when a build only glances at a tag - and it is why `_rule_tag` states the margin rather than only the winner."
+      ]
+    },
+    {
+      "id": "the_sunken_spine",
+      "name": "The Sunken Spine",
+      "version": "0.1.0",
+      "schema": 2,
+      "seed": 6650723,
+      "reached": 8,
+      "shelf": [
+        {
+          "id": "ossuary_wick",
+          "cells": [[0, 0], [0, 1]],
+          "rot": 0,
+          "temper": 12,
+          "footprint_live": [[0, 0], [0, 1]]
+        },
+        {
+          "id": "spinal_reliquary",
+          "cells": [[1, 0], [1, 1], [1, 2]],
+          "rot": 0,
+          "temper": 9,
+          "footprint_live": [[1, 0], [1, 1], [1, 2]]
+        },
+        {
+          "id": "brine_font",
+          "cells": [[2, 0], [2, 1]],
+          "rot": 0,
+          "temper": 11,
+          "footprint_live": [[2, 0], [2, 1]]
+        },
+        {
+          "id": "deep_wick",
+          "cells": [[4, 1], [4, 2], [4, 3]],
+          "rot": 0,
+          "temper": 5,
+          "footprint_live": [[4, 1], [4, 2], [4, 3]]
+        },
+        {
+          "id": "marrow_column",
+          "cells": [[5, 0], [5, 1], [5, 2], [5, 3]],
+          "rot": 0,
+          "temper": 4,
+          "footprint_live": [[5, 0], [5, 1], [5, 2], [5, 3]]
+        },
+        {
+          "id": "long_reliquary",
+          "cells": [[6, 2], [6, 3], [6, 4], [6, 5]],
+          "rot": 0,
+          "temper": 3,
+          "footprint_live": [[6, 2], [6, 3], [6, 4], [6, 5]]
+        }
+      ],
+      "reagents": [],
+      "peak_fervour": 1.35,
+      "peak_turn_damage": 391,
+      "captured_utc": "2026-08-09T12:20:00Z",
+      "_archetype": "A, the spine.",
+      "_dominant_tag": "TALL",
+      "_tag_counts": "TALL 6, DEEP 4, BONE 2, SALT 2, BLOOD 1, WAX 1.",
+      "_rule_tag": "SALT (2 against BLOOD 1 and IRON 0) -> 'salt scours sediment before silt'.",
+      "_shelf_rows": 6,
+      "_columns": "Six of seven, one relic each: 0 / 1 / 2 / 4 / 5 / 6. COLUMN 3 IS EMPTY and is the build's only open lane.",
+      "_ghost_thresholds": "ossuary_wick 3->2, spinal_reliquary 5->3, brine_font 4->2, deep_wick 6->3, marrow_column 7->4, long_reliquary 8->4.",
+      "_shape": "Six single-column stacks at six different depths, descending left to right - two cells at the lip, then three, then two, then a gap, then three hanging from row 1, four from row 0, and four from row 2 to the floor.",
+      "_temper": "12 at the lip falling to 3 at the floor, and the gradient IS the shape. Every relic here is one column wide, so a column's iron reaches its shallow relic first; a build whose deepest relic never sees an untaken mote is a build that was tightly packed for a long time.",
+      "_why": [
+        "The spine, and the deepest build in the set - the only one that uses all six shelf rows. It is the answer to The Long Table at the other end of the axis: where that build is three bars across seven columns, this is six columns each held by exactly one tall relic, and the sixth column is held all the way to the floor.",
+        "COLUMN 3 IS ITS ANSWER. One clean lane out of seven, and the whole encounter is about whether you can route waste into it. That is the vertical-concentrates half of docs/DESIGN.md 4.3 stated as an opponent: a tall ghost has few mouths and each is a deep one, so it is dodgeable in a way a wide ghost is not.",
+        "It is also the most burial-prone. Four of its six relics have cells below row 1, and `long_reliquary` reaches row 5 - one grain of silt in column 6 removes a four-threshold relic. Depth is fragility on the ghost's side of the shelf, and this build spends more of it than any other.",
+        "Its Rule is drawn from SALT by a margin of one over BLOOD. That is a thin margin and it is authored, not accidental: it is the case where 8.3's derivation is doing real work, because nothing about the silhouette announces which of two element tags is going to speak."
+      ]
+    },
+    {
+      "id": "the_verdigris_press",
+      "name": "The Verdigris Press",
+      "version": "0.1.0",
+      "schema": 2,
+      "seed": 7739168,
+      "reached": 9,
+      "shelf": [
+        {
+          "id": "iron_transept",
+          "cells": [[0, 0], [1, 0], [2, 0]],
+          "rot": 0,
+          "temper": 17,
+          "footprint_live": [[0, 0], [1, 0], [2, 0]]
+        },
+        {
+          "id": "root_of_iron",
+          "cells": [[3, 1], [3, 2]],
+          "rot": 0,
+          "temper": 11,
+          "footprint_live": [[3, 1], [3, 2]]
+        },
+        {
+          "id": "iron_bramble",
+          "cells": [[4, 0]],
+          "rot": 0,
+          "temper": 15,
+          "footprint_live": [[4, 0]]
+        },
+        {
+          "id": "the_red_bezel",
+          "cells": [[5, 1]],
+          "rot": 0,
+          "temper": 6,
+          "footprint_live": [[5, 1]]
+        },
+        {
+          "id": "iron_choirboy",
+          "cells": [[6, 2], [6, 3]],
+          "rot": 1,
+          "temper": 18,
+          "footprint_live": [[6, 2], [6, 3]]
+        }
+      ],
+      "reagents": [],
+      "peak_fervour": 1.28,
+      "peak_turn_damage": 604,
+      "captured_utc": "2026-08-09T12:25:00Z",
+      "_archetype": "D engine and A spine at once - the iron press, the build every temper number in this file is measured against.",
+      "_dominant_tag": "IRON",
+      "_tag_counts": "IRON 5, WIDE 2, GROWING 2, TALL 1, BLOOD 1.",
+      "_rule_tag": "IRON (5 against BLOOD 1 and SALT 0) -> 'sediment compacts at 3 grains instead of 4'.",
+      "_shelf_rows": 4,
+      "_columns": "All seven, one relic each: 0-2 / 3 / 4 / 5 / 6.",
+      "_ghost_thresholds": "iron_transept 5->3, root_of_iron 5->3, iron_bramble 3->2, the_red_bezel 4->2, iron_choirboy 3->2.",
+      "_shape": "A press. A three-cell bar clamped across the left of the lip, single cells stepping down the middle, and a two-cell jaw turned upright in column 6 at rows 2-3.",
+      "_temper": "17, 15, 11 and 18 on the four IRON-thirsting relics against 6 on `the_red_bezel`, which thirsts BLOOD. The highest distribution in the file by a wide margin, and it is the whole identity of the build: four relics drinking iron into the same shelf for nine checkpoints is the only way a Wake ever carries numbers like these, and no shop can sell them.",
+      "_why": [
+        "The temper build, and the reason temper is authored at all rather than left at zero. docs/DESIGN.md 8.2 freezes a ghost's temper, so this is the one SHADE whose frozen numbers say something a reviewer can check against its own relic list: every high number sits on a relic that thirsts IRON and the single low one sits on the relic that does not.",
+        "The second authored rotation is here. `iron_choirboy` is a 2x1 - two columns by one row - turned upright at `rot: 1` so it stands in column 6 across rows 2 and 3. A build that rotates a wide relic to fit a single column is the same lever content/kits.json's Chandler pulls in the other direction, and it puts the strongest-tempered relic in the build at the deepest cells in the build, where one grain of silt reaches it.",
+        "IRON dominance by 5 to 1 makes its Rule unambiguous: The Grinding Mill, sediment compacting at 3 grains instead of 4. Against a ghost that is a doubled threat - your sediment becomes silt faster while the ghost is silting your columns itself on every discharge - so this is the SHADE where docs/DESIGN.md 8.2's 'run clean, not fast' is least optional.",
+        "`reached: 9` and a peak turn of 604. It is the second-hardest of the six and the hardest that can still be dismantled: three of its five relics have cells at row 1 or below."
+      ]
+    }
+  ]
+}

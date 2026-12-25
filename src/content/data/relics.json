@@ -1,0 +1,2263 @@
+{
+  "_comment": "The relic roster. THIS FILE IS THE SOURCE; content/relics/*.tres are compiled from it by tools/author_content.gd and are what the game loads. See that script for why. Every entry obeys lint L1 - a relic may never thirst the type it signs - which is THE CIRCUIT, and the reason a shelf must be wired rather than filled.",
+  "_archetypes": "A spine (tall) . B shelf (wide) . C plumbing (hollow) . D engine (growing) . E fuse (waning) . F multiplier (blood) . G shovel (salt) . H clock (wax)",
+  "relics": [
+    {
+      "id": "knuckle_nail",
+      "name": "Knuckle Nail",
+      "footprint": "1x1",
+      "tags": [
+        "BONE"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 2,
+      "rarity": 0,
+      "pool": true,
+      "text": "A finger-bone driven through a brass washer. It asks for very little and gives it back at once.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 5
+        }
+      ]
+    },
+    {
+      "id": "ossuary_wick",
+      "name": "Ossuary Wick",
+      "footprint": "1x2",
+      "tags": [
+        "BONE",
+        "TALL"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": true,
+      "text": "Marrow drawn up a thread of iron. The more bone stands above it, the brighter it burns.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "TILES_OF_TYPE_IN_MY_COLUMNS",
+          "tile_from": "BONE",
+          "mult": 3,
+          "cap": 8
+        }
+      ]
+    },
+    {
+      "id": "ossuary_nail",
+      "name": "Ossuary Nail",
+      "footprint": "1x2",
+      "tags": [
+        "BONE",
+        "TALL",
+        "GROWING"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 4,
+      "rarity": 0,
+      "pool": false,
+      "text": "It lengthens each time it strikes, and it does not ask whether there is room.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "TILES_OF_TYPE_IN_MY_COLUMNS",
+          "tile_from": "BONE",
+          "mult": 3,
+          "cap": 8
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 2,
+        "cells": [
+          "DOWN"
+        ],
+        "crack_turns": 2
+      }
+    },
+    {
+      "id": "stacked_choir",
+      "name": "The Stacked Choir",
+      "footprint": "1x2",
+      "tags": [
+        "IRON",
+        "TALL"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 4,
+      "rarity": 0,
+      "pool": false,
+      "text": "Two throats, one column, and a patience that compounds.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 2
+        }
+      ]
+    },
+    {
+      "id": "vertebral_ladder",
+      "name": "Vertebral Ladder",
+      "footprint": "1x3",
+      "tags": [
+        "BONE",
+        "TALL",
+        "DEEP"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 6,
+      "rarity": 1,
+      "pool": false,
+      "text": "Every rung is a saint who went further down than the last.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 4,
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 2,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        }
+      ]
+    },
+    {
+      "id": "spinal_reliquary",
+      "name": "Spinal Reliquary",
+      "footprint": "1x3",
+      "tags": [
+        "SALT",
+        "TALL",
+        "DEEP"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": true,
+      "text": "It drinks the salt that buried it and remembers being buried.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1
+        },
+        {
+          "op": "TALLY",
+          "base": 4
+        },
+        {
+          "op": "TALLY",
+          "base": 8,
+          "cond": "MY_COLUMN_HAD_SILT"
+        }
+      ]
+    },
+    {
+      "id": "deep_wick",
+      "name": "The Deep Wick",
+      "footprint": "1x3",
+      "tags": [
+        "WAX",
+        "TALL",
+        "DEEP"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 6,
+      "rarity": 1,
+      "pool": true,
+      "text": "Set it deep and it pays in time as well as in damage.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 1,
+          "every": 2
+        },
+        {
+          "op": "TALLY",
+          "base": 6,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        }
+      ]
+    },
+    {
+      "id": "marrow_column",
+      "name": "The Marrow Column",
+      "footprint": "1x4",
+      "tags": [
+        "BONE",
+        "TALL",
+        "DEEP"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 7,
+      "rarity": 2,
+      "pool": true,
+      "text": "Four rows of one column, and nothing else may pass through them.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 5,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        }
+      ]
+    },
+    {
+      "id": "long_reliquary",
+      "name": "The Long Reliquary",
+      "footprint": "1x4",
+      "tags": [
+        "BLOOD",
+        "TALL",
+        "DEEP"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 8,
+      "rarity": 2,
+      "pool": true,
+      "text": "The most demanding footprint below the reliquary tier, and it knows it.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "FERVOUR",
+          "scalar": "TEMPER",
+          "mult": 0.1
+        }
+      ]
+    },
+    {
+      "id": "iron_choirboy",
+      "name": "Iron Choirboy",
+      "footprint": "2x1",
+      "tags": [
+        "IRON",
+        "WIDE"
+      ],
+      "sign": "BLOOD",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 3,
+      "rarity": 1,
+      "pool": true,
+      "text": "Two mouths, one under each column, and a voice that goes straight through a ward.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 2
+        },
+        {
+          "op": "PIERCE"
+        }
+      ]
+    },
+    {
+      "id": "brass_lectern",
+      "name": "The Brass Lectern",
+      "footprint": "2x1",
+      "tags": [
+        "BONE",
+        "WIDE"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": true,
+      "text": "It catches broadly and shallowly, which is the whole argument for a horizontal three.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 4
+        }
+      ]
+    },
+    {
+      "id": "hollow_span",
+      "name": "The Hollow Span",
+      "footprint": "2x1",
+      "tags": [
+        "SALT",
+        "WIDE"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": true,
+      "text": "A bridge of salt between two columns. It digs where it stands.",
+      "effects": [
+        {
+          "op": "SEDIMENT",
+          "base": -2
+        },
+        {
+          "op": "TALLY",
+          "base": 5
+        }
+      ]
+    },
+    {
+      "id": "widows_thurible",
+      "name": "Widow's Thurible",
+      "footprint": "3x1",
+      "tags": [
+        "WAX",
+        "WIDE",
+        "DEEP"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 6,
+      "rarity": 1,
+      "pool": false,
+      "text": "Three clean columns and it sings. One grain of silt and it does not.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 8,
+          "cond": "MY_COLUMN_SILT_ZERO"
+        }
+      ]
+    },
+    {
+      "id": "iron_transept",
+      "name": "The Iron Transept",
+      "footprint": "3x1",
+      "tags": [
+        "IRON",
+        "WIDE"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": true,
+      "text": "It tempers across three columns at once, and none of them may hide behind a ward.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "TALLY",
+          "base": 3,
+          "scalar": "TEMPER",
+          "mult": 1
+        },
+        {
+          "op": "PIERCE"
+        }
+      ]
+    },
+    {
+      "id": "salt_arcade",
+      "name": "The Salt Arcade",
+      "footprint": "3x1",
+      "tags": [
+        "SALT",
+        "WIDE"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 4,
+      "rarity": 1,
+      "pool": false,
+      "text": "A shovel that reaches one column further than it stands.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1,
+          "target": "MY_COLUMNS_PM1"
+        },
+        {
+          "op": "TALLY",
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 3
+        }
+      ]
+    },
+    {
+      "id": "broad_antiphonal",
+      "name": "The Broad Antiphonal",
+      "footprint": "4x1",
+      "tags": [
+        "BONE",
+        "WIDE"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 7,
+      "rarity": 2,
+      "pool": true,
+      "text": "Four mouths across four columns. A horizontal four feeds every one of them.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 5
+        },
+        {
+          "op": "FERVOUR",
+          "base": 0.15,
+          "cond": "DISTINCT_COLUMNS_AT_LEAST",
+          "cond_value": 4
+        }
+      ]
+    },
+    {
+      "id": "rood_screen",
+      "name": "The Rood Screen",
+      "footprint": "4x1",
+      "tags": [
+        "IRON",
+        "WIDE",
+        "DEEP"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 8,
+      "rarity": 2,
+      "pool": true,
+      "text": "It spans the nave. Nothing behind it stays warded for long.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 2
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 3,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        },
+        {
+          "op": "PIERCE"
+        }
+      ]
+    },
+    {
+      "id": "seven_lamps",
+      "name": "The Seven Lamps",
+      "footprint": "T5",
+      "tags": [
+        "WAX",
+        "WIDE",
+        "PILLAR"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 10,
+      "rarity": 3,
+      "pool": true,
+      "text": "It raises the window above it and lights every column it touches.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 2
+        },
+        {
+          "op": "TALLY",
+          "base": 10,
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 6
+        }
+      ]
+    },
+    {
+      "id": "hollow_bishop",
+      "name": "Hollow Bishop",
+      "footprint": "1x1",
+      "tags": [
+        "HOLLOW"
+      ],
+      "sign": "",
+      "thirst": [],
+      "threshold": 0,
+      "rarity": 0,
+      "pool": true,
+      "text": "Worthless beside a thirsty thing. Priceless directly above one.",
+      "effects": [
+        {
+          "op": "SPAWN_MOTE",
+          "trigger": "ON_OVERFLOW_THROUGH_ME",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "verdigris_sleeve",
+      "name": "Verdigris Sleeve",
+      "footprint": "1x1",
+      "tags": [
+        "HOLLOW",
+        "IRON"
+      ],
+      "sign": "",
+      "thirst": [],
+      "threshold": 0,
+      "rarity": 1,
+      "pool": true,
+      "text": "How you repair a broken circuit: a column that signs the wrong thing becomes a column that signs iron.",
+      "effects": [
+        {
+          "op": "CONVERT_TILE",
+          "trigger": "ON_OVERFLOW_THROUGH_ME",
+          "tile_to": "IRON"
+        }
+      ]
+    },
+    {
+      "id": "chalk_sleeve",
+      "name": "Chalk Sleeve",
+      "footprint": "1x1",
+      "tags": [
+        "HOLLOW",
+        "BONE"
+      ],
+      "sign": "",
+      "thirst": [],
+      "threshold": 0,
+      "rarity": 1,
+      "pool": true,
+      "text": "Everything that falls through it comes out white.",
+      "effects": [
+        {
+          "op": "CONVERT_TILE",
+          "trigger": "ON_OVERFLOW_THROUGH_ME",
+          "tile_to": "BONE"
+        }
+      ]
+    },
+    {
+      "id": "brine_sleeve",
+      "name": "Brine Sleeve",
+      "footprint": "1x1",
+      "tags": [
+        "HOLLOW",
+        "SALT"
+      ],
+      "sign": "",
+      "thirst": [],
+      "threshold": 0,
+      "rarity": 1,
+      "pool": true,
+      "text": "It turns whatever it swallows into a shovel, which is rarely what you wanted and often what you needed.",
+      "effects": [
+        {
+          "op": "CONVERT_TILE",
+          "trigger": "ON_OVERFLOW_THROUGH_ME",
+          "tile_to": "SALT"
+        }
+      ]
+    },
+    {
+      "id": "cracked_alembic",
+      "name": "The Cracked Alembic",
+      "footprint": "1x2",
+      "tags": [
+        "HOLLOW",
+        "BLOOD"
+      ],
+      "sign": "",
+      "thirst": [],
+      "threshold": 0,
+      "rarity": 2,
+      "pool": true,
+      "text": "The only relic that rewards you for wasting motes. It turns the waste into a multiplier and asks for more.",
+      "effects": [
+        {
+          "op": "CONVERT_TILE",
+          "trigger": "ON_OVERFLOW_THROUGH_ME",
+          "tile_to": "BLOOD"
+        },
+        {
+          "op": "FERVOUR",
+          "trigger": "ON_OVERFLOW_THROUGH_ME",
+          "base": 0.02,
+          "cap_per_turn": 0.2
+        }
+      ]
+    },
+    {
+      "id": "sevenfold_conduit",
+      "name": "The Sevenfold Conduit",
+      "footprint": "1x3",
+      "tags": [
+        "HOLLOW",
+        "DEEP"
+      ],
+      "sign": "",
+      "thirst": [],
+      "threshold": 0,
+      "rarity": 3,
+      "pool": true,
+      "text": "Three cells of one column, all of them empty, all of them working.",
+      "effects": [
+        {
+          "op": "SPAWN_MOTE",
+          "trigger": "ON_OVERFLOW_THROUGH_ME",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "creeping_rood",
+      "name": "Creeping Rood",
+      "footprint": "1x1",
+      "tags": [
+        "BONE",
+        "GROWING"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": true,
+      "text": "It grows every time it fires and it does not care which way. Leave it room or it breaks.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 4
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "DOWN",
+          "RIGHT",
+          "LEFT"
+        ],
+        "crack_turns": 2,
+        "crack": [
+          {
+            "op": "SEDIMENT",
+            "base": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "widening_choir",
+      "name": "The Widening Choir",
+      "footprint": "2x1",
+      "tags": [
+        "IRON",
+        "WIDE",
+        "GROWING"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 4,
+      "rarity": 1,
+      "pool": false,
+      "text": "It grows sideways, gaining a mouth and a column with the same breath.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 3
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "RIGHT",
+          "LEFT"
+        ],
+        "crack_turns": 2
+      }
+    },
+    {
+      "id": "descending_ossuary",
+      "name": "The Descending Ossuary",
+      "footprint": "1x2",
+      "tags": [
+        "BONE",
+        "TALL",
+        "GROWING"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 5,
+      "rarity": 2,
+      "pool": true,
+      "text": "It burrows toward the third band and toward the silt line, and it will reach one of them.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 6
+        },
+        {
+          "op": "FERVOUR",
+          "base": 0.1,
+          "cond": "DEEPEST_CELL_BAND_3"
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "DOWN"
+        ],
+        "crack_turns": 3
+      }
+    },
+    {
+      "id": "iron_bramble",
+      "name": "Iron Bramble",
+      "footprint": "1x1",
+      "tags": [
+        "IRON",
+        "GROWING"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": true,
+      "text": "It spreads left first, then right, then down, and it never asks.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "TALLY",
+          "base": 2,
+          "scalar": "TEMPER",
+          "mult": 2
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 2,
+        "cells": [
+          "LEFT",
+          "RIGHT",
+          "DOWN"
+        ],
+        "crack_turns": 2
+      }
+    },
+    {
+      "id": "salt_creeper",
+      "name": "Salt Creeper",
+      "footprint": "1x1",
+      "tags": [
+        "SALT",
+        "GROWING"
+      ],
+      "sign": "BLOOD",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 3,
+      "rarity": 1,
+      "pool": true,
+      "text": "A shovel that gets bigger every time it digs.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1
+        },
+        {
+          "op": "TALLY",
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 3
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "RIGHT",
+          "LEFT",
+          "DOWN"
+        ],
+        "crack_turns": 2
+      }
+    },
+    {
+      "id": "waxen_growth",
+      "name": "The Waxen Growth",
+      "footprint": "1x1",
+      "tags": [
+        "WAX",
+        "GROWING"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 4,
+      "rarity": 1,
+      "pool": false,
+      "text": "It pools outward the way spilled wax does, and it buys you turns while it spreads.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 1,
+          "every": 2
+        },
+        {
+          "op": "TALLY",
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 4
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 2,
+        "cells": [
+          "RIGHT",
+          "DOWN",
+          "LEFT"
+        ],
+        "crack_turns": 2
+      }
+    },
+    {
+      "id": "grasping_reredos",
+      "name": "The Grasping Reredos",
+      "footprint": "2x1",
+      "tags": [
+        "BONE",
+        "WIDE",
+        "GROWING"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": true,
+      "text": "It reaches for the next column, and the one after that, until the shelf runs out.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 5
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "RIGHT",
+          "LEFT"
+        ],
+        "crack_turns": 2,
+        "crack": [
+          {
+            "op": "SEDIMENT",
+            "base": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "root_of_iron",
+      "name": "Root of Iron",
+      "footprint": "1x2",
+      "tags": [
+        "IRON",
+        "TALL",
+        "GROWING"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 5,
+      "rarity": 2,
+      "pool": true,
+      "text": "Temper is a habit, and this one grows a new mouth to keep it.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 2
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 3
+        },
+        {
+          "op": "PIERCE"
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 2,
+        "cells": [
+          "DOWN"
+        ],
+        "crack_turns": 3
+      }
+    },
+    {
+      "id": "thorned_censer",
+      "name": "The Thorned Censer",
+      "footprint": "L3",
+      "tags": [
+        "BLOOD",
+        "GROWING"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 6,
+      "rarity": 2,
+      "pool": false,
+      "text": "It grows a thorn each time it burns, and the thorns are where the fervour comes from.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.06,
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 0.03
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "DOWN",
+          "RIGHT"
+        ],
+        "crack_turns": 3
+      }
+    },
+    {
+      "id": "the_swelling_nave",
+      "name": "The Swelling Nave",
+      "footprint": "2x2",
+      "tags": [
+        "WAX",
+        "WIDE",
+        "GROWING"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 7,
+      "rarity": 2,
+      "pool": false,
+      "text": "Four cells that want to be six. Give it the room or give it the crack.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 1
+        },
+        {
+          "op": "TALLY",
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 5
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "RIGHT",
+          "LEFT",
+          "DOWN"
+        ],
+        "crack_turns": 3,
+        "crack": [
+          {
+            "op": "SEDIMENT",
+            "base": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "sevenfold_bramble",
+      "name": "The Sevenfold Bramble",
+      "footprint": "P5",
+      "tags": [
+        "IRON",
+        "GROWING",
+        "DEEP"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 9,
+      "rarity": 3,
+      "pool": false,
+      "text": "Five cells, and it still wants more. By the last checkpoint it is the shelf.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 2
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 4,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        },
+        {
+          "op": "PIERCE"
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 1,
+        "cells": [
+          "DOWN",
+          "RIGHT",
+          "LEFT"
+        ],
+        "crack_turns": 3
+      }
+    },
+    {
+      "id": "guttering_taper",
+      "name": "Guttering Taper",
+      "footprint": "1x3",
+      "tags": [
+        "WAX",
+        "TALL",
+        "WANING"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 5,
+      "rarity": 0,
+      "pool": true,
+      "text": "It fires faster as it dies, and when the last of it goes it hands the candle back.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 5
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "threshold_delta": -1,
+        "terminal": [
+          {
+            "op": "WICK",
+            "base": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "shedding_martyr",
+      "name": "The Shedding Martyr",
+      "footprint": "2x2",
+      "tags": [
+        "BLOOD",
+        "WANING"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 6,
+      "rarity": 1,
+      "pool": true,
+      "text": "A three-turn arc the player authors entirely, and the last turn is the one that matters.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.12
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "terminal": [
+          {
+            "op": "FERVOUR",
+            "base": 0.5
+          }
+        ]
+      }
+    },
+    {
+      "id": "last_rib",
+      "name": "The Last Rib",
+      "footprint": "1x4",
+      "tags": [
+        "BONE",
+        "TALL",
+        "WANING"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 8,
+      "rarity": 2,
+      "pool": true,
+      "text": "Four rows of one column for four turns, and then the loudest single beat below the reliquary tier.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 10
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "threshold_delta": -2,
+        "terminal": [
+          {
+            "op": "TALLY",
+            "base": 60
+          },
+          {
+            "op": "FERVOUR",
+            "base": 0.25
+          }
+        ]
+      }
+    },
+    {
+      "id": "wasting_nail",
+      "name": "Wasting Nail",
+      "footprint": "1x2",
+      "tags": [
+        "IRON",
+        "TALL",
+        "WANING"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 4,
+      "rarity": 0,
+      "pool": false,
+      "text": "Every strike costs it a little of itself, and the temper it leaves behind is the point.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 2
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 2
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "threshold_delta": -1,
+        "terminal": [
+          {
+            "op": "TEMPER",
+            "base": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "dwindling_censer",
+      "name": "Dwindling Censer",
+      "footprint": "1x2",
+      "tags": [
+        "SALT",
+        "TALL",
+        "WANING"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 4,
+      "rarity": 0,
+      "pool": true,
+      "text": "It scours until there is nothing left of it to scour with.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1
+        },
+        {
+          "op": "TALLY",
+          "base": 4
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "terminal": [
+          {
+            "op": "SILT",
+            "base": -2,
+            "target": "ALL_COLUMNS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "thinning_choir",
+      "name": "The Thinning Choir",
+      "footprint": "3x1",
+      "tags": [
+        "BONE",
+        "WIDE",
+        "WANING"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "BONE"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": false,
+      "text": "It loses a voice each time it sings, and the ones that remain sing louder.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 6,
+          "scalar": "WEAR",
+          "mult": 1
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "threshold_delta": -1,
+        "terminal": [
+          {
+            "op": "TALLY",
+            "base": 24
+          }
+        ]
+      }
+    },
+    {
+      "id": "spent_vigil",
+      "name": "The Spent Vigil",
+      "footprint": "1x3",
+      "tags": [
+        "WAX",
+        "TALL",
+        "WANING"
+      ],
+      "sign": "BLOOD",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 6,
+      "rarity": 1,
+      "pool": true,
+      "text": "It spends itself for time. Whether that is a bargain depends entirely on the turn you are having.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 1
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "threshold_delta": -1,
+        "terminal": [
+          {
+            "op": "WICK",
+            "base": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "rusting_transept",
+      "name": "The Rusting Transept",
+      "footprint": "2x1",
+      "tags": [
+        "IRON",
+        "WIDE",
+        "WANING"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "IRON"
+      ],
+      "threshold": 4,
+      "rarity": 0,
+      "pool": true,
+      "text": "Rust is only iron in a hurry.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "TALLY",
+          "scalar": "TEMPER",
+          "mult": 2
+        },
+        {
+          "op": "PIERCE"
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 2,
+        "terminal": [
+          {
+            "op": "TEMPER",
+            "base": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "hollow_martyr",
+      "name": "The Hollow Martyr",
+      "footprint": "1x2",
+      "tags": [
+        "BLOOD",
+        "TALL",
+        "WANING"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": true,
+      "text": "It gives up a cell for a fraction of a multiplier, and the fractions add.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.08,
+          "scalar": "WEAR",
+          "mult": 0.01
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "terminal": [
+          {
+            "op": "FERVOUR",
+            "base": 0.35
+          }
+        ]
+      }
+    },
+    {
+      "id": "crumbling_pillar",
+      "name": "The Crumbling Pillar",
+      "footprint": "1x3",
+      "tags": [
+        "SALT",
+        "TALL",
+        "PILLAR"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 7,
+      "rarity": 2,
+      "pool": true,
+      "text": "It holds the window two rows higher, and it charges by how many columns it has already had to hold up.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1,
+          "target": "ALL_COLUMNS"
+        },
+        {
+          "op": "TALLY",
+          "base": 16,
+          "scalar": "MEMORY",
+          "mult": 3
+        }
+      ]
+    },
+    {
+      "id": "final_antiphon",
+      "name": "The Final Antiphon",
+      "footprint": "L5",
+      "tags": [
+        "BLOOD",
+        "TALL",
+        "WANING"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 10,
+      "rarity": 3,
+      "pool": true,
+      "text": "Five cells that become four, then three, then a single line of light and a number nobody expected.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.15
+        },
+        {
+          "op": "TALLY",
+          "base": 8,
+          "scalar": "FOOTPRINT_SIZE",
+          "mult": 6
+        }
+      ],
+      "kindle": {
+        "mode": "WANE",
+        "every": 1,
+        "threshold_delta": -2,
+        "terminal": [
+          {
+            "op": "TALLY",
+            "base": 90
+          },
+          {
+            "op": "FERVOUR",
+            "base": 0.4
+          }
+        ]
+      }
+    },
+    {
+      "id": "cabochon_censer",
+      "name": "Cabochon Censer",
+      "footprint": "1x1",
+      "tags": [
+        "BLOOD"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 4,
+      "rarity": 1,
+      "pool": true,
+      "text": "The honest floor. One cell, one multiplier, no argument.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.15
+        }
+      ]
+    },
+    {
+      "id": "crimson_bezel",
+      "name": "The Crimson Bezel",
+      "footprint": "2x2",
+      "socket_cells": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "tags": [
+        "BLOOD",
+        "DEEP"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 7,
+      "rarity": 2,
+      "pool": true,
+      "text": "A collar of metal whose entire job is to hold a stone and change how light moves through it.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.1,
+          "scalar": "LIT_SOCKETS",
+          "mult": 0.05,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        }
+      ]
+    },
+    {
+      "id": "sevenfold_antiphon",
+      "name": "Sevenfold Antiphon",
+      "footprint": "P5",
+      "tags": [
+        "BLOOD",
+        "DEEP",
+        "WIDE"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 10,
+      "rarity": 3,
+      "pool": false,
+      "text": "The relic that turns a deliberately engineered eight-deep cascade into a turn-twelve detonation.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "trigger": "ON_CASCADE_DEPTH",
+          "scalar": "CASCADE_DEPTH",
+          "mult": 0.08,
+          "cond": "CASCADE_DEPTH_AT_LEAST",
+          "cond_value": 3
+        },
+        {
+          "op": "FERVOUR",
+          "scalar": "MEMORY",
+          "mult": 0.05
+        }
+      ]
+    },
+    {
+      "id": "clotted_lamp",
+      "name": "The Clotted Lamp",
+      "footprint": "1x1",
+      "tags": [
+        "BLOOD",
+        "WAX"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 3,
+      "rarity": 1,
+      "pool": true,
+      "text": "It burns thick and slow and gives back a little of both things you are short of.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.06
+        },
+        {
+          "op": "WICK",
+          "base": 1,
+          "every": 3
+        }
+      ]
+    },
+    {
+      "id": "vein_of_ash",
+      "name": "Vein of Ash",
+      "footprint": "1x2",
+      "tags": [
+        "BLOOD",
+        "TALL"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": false,
+      "text": "Wear is a record of your own mis-routing. This one reads it back as a multiplier.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.05,
+          "scalar": "WEAR",
+          "mult": 0.015
+        }
+      ]
+    },
+    {
+      "id": "the_open_wound",
+      "name": "The Open Wound",
+      "footprint": "2x1",
+      "tags": [
+        "BLOOD",
+        "WIDE"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": false,
+      "text": "Two mouths that take anything, because blood is universal and this thing is greedy.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.07
+        },
+        {
+          "op": "TALLY",
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 4
+        }
+      ]
+    },
+    {
+      "id": "the_slow_stain",
+      "name": "The Slow Stain",
+      "footprint": "L3",
+      "tags": [
+        "BLOOD",
+        "DEEP"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 6,
+      "rarity": 2,
+      "pool": false,
+      "text": "It counts the columns it has ever fired into and multiplies by the memory.",
+      "effects": [
+        {
+          "op": "FERVOUR",
+          "base": 0.04,
+          "scalar": "MEMORY",
+          "mult": 0.04
+        }
+      ]
+    },
+    {
+      "id": "the_red_bezel",
+      "name": "The Red Bezel",
+      "footprint": "1x1",
+      "tags": [
+        "BLOOD",
+        "IRON"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "BLOOD"
+      ],
+      "threshold": 4,
+      "rarity": 1,
+      "pool": true,
+      "text": "Temper and fervour from the same mouth. It is not much of either and it is both.",
+      "effects": [
+        {
+          "op": "TEMPER",
+          "base": 1
+        },
+        {
+          "op": "FERVOUR",
+          "scalar": "TEMPER",
+          "mult": 0.02
+        }
+      ]
+    },
+    {
+      "id": "saltbitten_censer",
+      "name": "Saltbitten Censer",
+      "footprint": "1x1",
+      "tags": [
+        "SALT"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 2,
+      "rarity": 0,
+      "pool": true,
+      "text": "The cheapest shovel on the shelf, and the one you will miss when it drowns.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -2
+        },
+        {
+          "op": "TALLY",
+          "base": 6,
+          "cond": "MY_COLUMN_HAD_SILT"
+        }
+      ]
+    },
+    {
+      "id": "scouring_rood",
+      "name": "The Scouring Rood",
+      "footprint": "3x1",
+      "tags": [
+        "SALT",
+        "WIDE",
+        "GROWING"
+      ],
+      "sign": "BLOOD",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": true,
+      "text": "It digs one column wider than it stands, and then it stands one column wider.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1,
+          "target": "MY_COLUMNS_PM1"
+        },
+        {
+          "op": "SEDIMENT",
+          "base": -2,
+          "target": "MY_COLUMNS_PM1"
+        },
+        {
+          "op": "TALLY",
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 4
+        }
+      ],
+      "kindle": {
+        "mode": "GROW",
+        "every": 2,
+        "cells": [
+          "RIGHT",
+          "LEFT"
+        ],
+        "crack_turns": 2
+      }
+    },
+    {
+      "id": "rime_cathedral",
+      "name": "Rime Cathedral",
+      "footprint": "T4",
+      "tags": [
+        "SALT",
+        "WIDE",
+        "PILLAR"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 6,
+      "rarity": 2,
+      "pool": false,
+      "text": "It raises the window over its own columns and pays enormously for a shelf with nothing on the floor.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1,
+          "target": "ALL_COLUMNS"
+        },
+        {
+          "op": "TALLY",
+          "base": 30,
+          "cond": "SHELF_SILT_ZERO"
+        }
+      ]
+    },
+    {
+      "id": "grit_sieve",
+      "name": "Grit Sieve",
+      "footprint": "1x1",
+      "tags": [
+        "SALT"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 2,
+      "rarity": 0,
+      "pool": true,
+      "text": "It takes the grains before they become a floor, and it counts every one it missed.",
+      "effects": [
+        {
+          "op": "SEDIMENT",
+          "base": -3
+        },
+        {
+          "op": "TALLY",
+          "base": 3,
+          "scalar": "WEAR",
+          "mult": 1
+        }
+      ]
+    },
+    {
+      "id": "brine_font",
+      "name": "The Brine Font",
+      "footprint": "1x2",
+      "tags": [
+        "SALT",
+        "TALL"
+      ],
+      "sign": "WAX",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 4,
+      "rarity": 0,
+      "pool": true,
+      "text": "A deep mouth for a shallow job, which is exactly when a vertical three is worth it.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1
+        },
+        {
+          "op": "TALLY",
+          "base": 3,
+          "scalar": "SILT_IN_MY_COLUMNS",
+          "mult": 5
+        }
+      ]
+    },
+    {
+      "id": "the_dry_lip",
+      "name": "The Dry Lip",
+      "footprint": "2x1",
+      "tags": [
+        "SALT",
+        "WIDE"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": false,
+      "text": "Two columns kept just clear enough to keep working.",
+      "effects": [
+        {
+          "op": "SEDIMENT",
+          "base": -2
+        },
+        {
+          "op": "TALLY",
+          "base": 4,
+          "scalar": "DISTINCT_COLUMNS",
+          "mult": 2
+        }
+      ]
+    },
+    {
+      "id": "the_white_ledge",
+      "name": "The White Ledge",
+      "footprint": "1x1",
+      "tags": [
+        "SALT",
+        "DEEP"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": false,
+      "text": "Put it deep. It is the only thing down there that likes being buried.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -1
+        },
+        {
+          "op": "TALLY",
+          "base": 5,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        }
+      ]
+    },
+    {
+      "id": "the_long_scour",
+      "name": "The Long Scour",
+      "footprint": "1x3",
+      "tags": [
+        "SALT",
+        "TALL",
+        "DEEP"
+      ],
+      "sign": "BLOOD",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 6,
+      "rarity": 1,
+      "pool": true,
+      "text": "One deep mouth that clears a whole column and remembers how many times it had to.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -2
+        },
+        {
+          "op": "TALLY",
+          "base": 6,
+          "scalar": "MEMORY",
+          "mult": 3
+        }
+      ]
+    },
+    {
+      "id": "the_salt_seven",
+      "name": "The Salt Seven",
+      "footprint": "T5",
+      "tags": [
+        "SALT",
+        "WIDE",
+        "DEEP"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "SALT"
+      ],
+      "threshold": 9,
+      "rarity": 3,
+      "pool": false,
+      "text": "Seven columns of clean brass, or nothing at all. It has no interest in the middle case.",
+      "effects": [
+        {
+          "op": "SILT",
+          "base": -2,
+          "target": "ALL_COLUMNS"
+        },
+        {
+          "op": "SEDIMENT",
+          "base": -4,
+          "target": "ALL_COLUMNS"
+        },
+        {
+          "op": "TALLY",
+          "base": 55,
+          "cond": "SHELF_SILT_ZERO"
+        }
+      ]
+    },
+    {
+      "id": "tallow_stub",
+      "name": "Tallow Stub",
+      "footprint": "1x1",
+      "tags": [
+        "WAX"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 3,
+      "rarity": 0,
+      "pool": false,
+      "text": "It gives you a wick back every other time, which over sixteen turns is a whole extra turn.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 1,
+          "every": 2
+        },
+        {
+          "op": "TALLY",
+          "base": 5
+        }
+      ]
+    },
+    {
+      "id": "vigil_bracket",
+      "name": "The Vigil Bracket",
+      "footprint": "2x1",
+      "tags": [
+        "WAX",
+        "WIDE"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 4,
+      "rarity": 1,
+      "pool": false,
+      "text": "It pays more when you are healthy and refunds when you are not, which is the opposite of most mercy.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "scalar": "WICKS_REMAINING",
+          "mult": 3,
+          "div": 4
+        },
+        {
+          "op": "WICK",
+          "base": 1,
+          "cond": "WICKS_BELOW",
+          "cond_value": 8
+        }
+      ]
+    },
+    {
+      "id": "sevenfold_candle",
+      "name": "Sevenfold Candle",
+      "footprint": "1x3",
+      "tags": [
+        "WAX",
+        "TALL",
+        "PILLAR"
+      ],
+      "sign": "BLOOD",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 10,
+      "rarity": 3,
+      "pool": true,
+      "text": "It raises its own column of the window and counts every column it has ever reached.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 2
+        },
+        {
+          "op": "TALLY",
+          "scalar": "MEMORY",
+          "mult": 12
+        }
+      ]
+    },
+    {
+      "id": "guttered_stub",
+      "name": "Guttered Stub",
+      "footprint": "1x1",
+      "tags": [
+        "WAX",
+        "BONE"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 2,
+      "rarity": 0,
+      "pool": true,
+      "text": "Barely a candle. Still a candle.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 4
+        }
+      ]
+    },
+    {
+      "id": "the_slow_burn",
+      "name": "The Slow Burn",
+      "footprint": "1x2",
+      "tags": [
+        "WAX",
+        "TALL"
+      ],
+      "sign": "SALT",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 5,
+      "rarity": 0,
+      "pool": false,
+      "text": "It counts its own fires and pays for the habit rather than the moment.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 6,
+          "scalar": "MEMORY",
+          "mult": 2
+        }
+      ]
+    },
+    {
+      "id": "the_paschal_stand",
+      "name": "The Paschal Stand",
+      "footprint": "2x1",
+      "tags": [
+        "WAX",
+        "WIDE",
+        "DEEP"
+      ],
+      "sign": "BONE",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 5,
+      "rarity": 1,
+      "pool": false,
+      "text": "Two mouths at depth. Buying the row was the decision; this is the receipt.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 7,
+          "double_when": "ALL_MAWS_BAND_2_PLUS"
+        }
+      ]
+    },
+    {
+      "id": "the_night_office",
+      "name": "The Night Office",
+      "footprint": "1x1",
+      "tags": [
+        "WAX",
+        "SALT"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "WAX",
+        "SALT"
+      ],
+      "threshold": 4,
+      "rarity": 0,
+      "pool": false,
+      "text": "It takes either of the two things nobody plans around, which is why it is never dead.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 1,
+          "every": 3
+        },
+        {
+          "op": "TALLY",
+          "base": 6
+        }
+      ]
+    },
+    {
+      "id": "the_measured_taper",
+      "name": "The Measured Taper",
+      "footprint": "1x2",
+      "tags": [
+        "WAX",
+        "TALL",
+        "DEEP"
+      ],
+      "sign": "BLOOD",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 6,
+      "rarity": 1,
+      "pool": true,
+      "text": "It knows exactly how much candle is left and charges accordingly.",
+      "effects": [
+        {
+          "op": "TALLY",
+          "base": 4,
+          "scalar": "WICKS_REMAINING",
+          "mult": 2,
+          "div": 3
+        },
+        {
+          "op": "WICK",
+          "base": 2,
+          "cond": "WICKS_BELOW",
+          "cond_value": 5
+        }
+      ]
+    },
+    {
+      "id": "the_hour_glass",
+      "name": "The Hour Glass",
+      "footprint": "2x2",
+      "tags": [
+        "WAX",
+        "DEEP",
+        "WIDE"
+      ],
+      "sign": "IRON",
+      "thirst": [
+        "WAX"
+      ],
+      "threshold": 8,
+      "rarity": 2,
+      "pool": false,
+      "text": "Four cells of pure tempo. It does not deal much and it decides how long you get to.",
+      "effects": [
+        {
+          "op": "WICK",
+          "base": 2
+        },
+        {
+          "op": "TALLY",
+          "base": 10,
+          "scalar": "WICKS_REMAINING",
+          "mult": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,351 @@
+// Full Run Controller: Standard Run (10 CPs, 7 Vigils, 5 Kits), Daily Reliquary, Endless Vigil, Tithe Shop, Collection & Save/Load.
+import { KITS, REAGENTS, RELICS, dailySeedForDate, getRelic } from '../content';
+import {
+  SIM,
+  banishCost,
+  rerollCost,
+  shopRarityWeight,
+  type RarityType,
+  type ReagentDef,
+  type RelicDef,
+} from '../content/types';
+import { Encounter } from './encounter';
+import { RngStreams } from './rng';
+import { Shelf } from './shelf';
+
+export type GameMode = 'standard' | 'daily' | 'endless';
+
+export interface ShopOffer {
+  readonly kind: 'relic' | 'reagent';
+  readonly id: string;
+  readonly cost: number;
+  locked: boolean;
+  sold: boolean;
+}
+
+export interface ShopState {
+  readonly shopIndex: number;
+  relicOffers: ShopOffer[];
+  reagentOffers: ShopOffer[];
+  rerollsDone: number;
+  banishesDone: number;
+  banishedIds: string[];
+}
+
+export interface CollectionProgress {
+  discoveredRelics: string[];
+  defeatedEnemies: string[];
+  highestVigilCleared: number;
+  bestEndlessCheckpoint: number;
+  dailyCompletedDates: string[];
+  selectedPaletteId: string;
+}
+
+export class RunController {
+  mode: GameMode;
+  seed: number;
+  vigil: number;
+  kitId: string;
+  expandedRules: boolean;
+  checkpointIndex = 0; // 0..9 in standard/daily, can go 10+ in endless
+  tithe = 0;
+  shelf: Shelf;
+  rng: RngStreams;
+  encounter: Encounter;
+  shop: ShopState | null = null;
+  pendingRelic: RelicDef | null = null;
+  pendingReagent: ReagentDef | null = null;
+  runOver = false;
+  runWon = false;
+
+  constructor(opts?: {
+    mode?: GameMode;
+    seed?: number;
+    vigil?: number;
+    kitId?: string;
+    expandedRules?: boolean;
+  }) {
+    this.mode = opts?.mode ?? 'standard';
+    this.seed = opts?.seed ?? (this.mode === 'daily' ? dailySeedForDate() : Math.floor(Date.now() % 1_000_000_000));
+    this.vigil = Math.max(1, Math.min(SIM.VIGILS, opts?.vigil ?? 1));
+    this.kitId = opts?.kitId ?? KITS[0]!.id;
+    this.expandedRules = opts?.expandedRules ?? false;
+    this.rng = new RngStreams(this.seed);
+    this.shelf = new Shelf(SIM.SHELF_START_ROWS, this.expandedRules);
+    this.loadKit(this.kitId);
+    this.encounter = this.createCheckpointEncounter(0);
+  }
+
+  private loadKit(kitId: string): void {
+    const kit = KITS.find((k) => k.id === kitId) ?? KITS[0]!;
+    this.shelf = new Shelf(kit.shelfRows, this.expandedRules);
+    for (const item of kit.relics) {
+      const def = getRelic(item.id);
+      if (!def) continue;
+      // kits.json uses 1-based [col, row]
+      const origin = { x: item.origin[0] - 1, y: item.origin[1] - 1 };
+      this.shelf.placeRelic(def, origin, item.rotation);
+    }
+  }
+
+  private createCheckpointEncounter(cpIndex: number): Encounter {
+    const capped = Math.min(cpIndex, SIM.CHECKPOINTS - 1);
+    const endlessScale = cpIndex >= SIM.CHECKPOINTS ? Math.pow(1.32, cpIndex - SIM.CHECKPOINTS + 1) : 1.0;
+    // Reset per-fight sediment & silt, keep shelf relics
+    this.shelf.sediment.fill(0);
+    this.shelf.silt.fill(0);
+    this.shelf.siltAtTurnStart.fill(0);
+    for (const r of this.shelf.relics) {
+      r.charge = 0;
+      r.dischargesThisTurn = 0;
+      r.drownedSinceTurn = -1;
+    }
+    const enc = new Encounter(capped, (this.seed + cpIndex * 7919) >>> 0, {
+      shelf: this.shelf,
+      vigil: this.vigil,
+      expandedRules: this.expandedRules,
+      endlessScale,
+    });
+    enc.start();
+    return enc;
+  }
+
+  completeCheckpoint(): void {
+    if (!this.encounter.won) return;
+    if (this.mode !== 'endless' && this.checkpointIndex >= SIM.CHECKPOINTS - 1) {
+      this.runOver = true;
+      this.runWon = true;
+      return;
+    }
+    const cp = Math.min(this.checkpointIndex, SIM.TITHE_AFTER_CHECKPOINT.length - 1);
+    const baseTithe = SIM.TITHE_AFTER_CHECKPOINT[cp]!;
+    const overkill = Math.min(SIM.OVERKILL_TITHE_CAP, this.encounter.wicks * SIM.OVERKILL_TITHE_PER_WICK);
+    const ghostBonus = this.encounter.ghost ? SIM.GHOST_CLEAR_TITHE : 0;
+    this.tithe += baseTithe + overkill + ghostBonus;
+    this.shop = this.rollShop(this.checkpointIndex);
+  }
+
+  rollShop(shopIndex: number, keepLocked?: ShopState): ShopState {
+    const ownedIds = new Set(this.shelf.relics.map((r) => r.def.id));
+    const banished = new Set(keepLocked?.banishedIds ?? []);
+    const relicOffers: ShopOffer[] = [];
+    const seen = new Set<string>();
+
+    for (let i = 0; i < SIM.SHOP_RELIC_SLOTS; i++) {
+      const prev = keepLocked?.relicOffers[i];
+      if (prev && prev.locked && !prev.sold) {
+        relicOffers.push({ ...prev });
+        seen.add(prev.id);
+        continue;
+      }
+      const weights = [0, 1, 2, 3].map((r) => shopRarityWeight(shopIndex, r as RarityType));
+      const rolledRarity = Math.max(0, RngStreams.weightedPick(weights, this.rng.shop)) as RarityType;
+      let pool = RELICS.filter((r) => r.rarity === rolledRarity && !ownedIds.has(r.id) && !banished.has(r.id) && !seen.has(r.id));
+      if (pool.length === 0) {
+        pool = RELICS.filter((r) => !ownedIds.has(r.id) && !banished.has(r.id) && !seen.has(r.id));
+      }
+      const pick = pool[this.rng.shopInt(0, Math.max(0, pool.length - 1))] ?? RELICS[0]!;
+      seen.add(pick.id);
+      relicOffers.push({ kind: 'relic', id: pick.id, cost: pick.cost, locked: false, sold: false });
+    }
+
+    const reagentOffers: ShopOffer[] = [];
+    for (let i = 0; i < SIM.SHOP_REAGENT_SLOTS; i++) {
+      const prev = keepLocked?.reagentOffers[i];
+      if (prev && prev.locked && !prev.sold) {
+        reagentOffers.push({ ...prev });
+        continue;
+      }
+      const pick = REAGENTS[this.rng.shopInt(0, REAGENTS.length - 1)]!;
+      reagentOffers.push({ kind: 'reagent', id: pick.id, cost: SIM.REAGENT_COST, locked: false, sold: false });
+    }
+
+    return {
+      shopIndex,
+      relicOffers,
+      reagentOffers,
+      rerollsDone: keepLocked?.rerollsDone ?? 0,
+      banishesDone: keepLocked?.banishesDone ?? 0,
+      banishedIds: [...banished],
+    };
+  }
+
+  buyRelicOffer(slotIndex: number): boolean {
+    if (!this.shop) return false;
+    const offer = this.shop.relicOffers[slotIndex];
+    if (!offer || offer.sold || this.tithe < offer.cost) return false;
+    const def = getRelic(offer.id);
+    if (!def) return false;
+
+    // Auto-place into first open shelf spot, or hold as pendingRelic for manual placement
+    for (let y = 0; y < this.shelf.rows; y++) {
+      for (let x = 0; x < SIM.COLUMNS; x++) {
+        if (this.shelf.canPlaceRelic(def, { x, y }, 0)) {
+          this.tithe -= offer.cost;
+          offer.sold = true;
+          this.shelf.placeRelic(def, { x, y }, 0);
+          return true;
+        }
+      }
+    }
+    this.tithe -= offer.cost;
+    offer.sold = true;
+    this.pendingRelic = def;
+    return true;
+  }
+
+  buyReagentOffer(slotIndex: number): boolean {
+    if (!this.shop) return false;
+    const offer = this.shop.reagentOffers[slotIndex];
+    if (!offer || offer.sold || this.tithe < offer.cost) return false;
+    const def = REAGENTS.find((r) => r.id === offer.id);
+    if (!def) return false;
+    for (let y = 0; y < this.shelf.rows; y++) {
+      for (let x = 0; x < SIM.COLUMNS; x++) {
+        if (!this.shelf.relicAt(x, y) && !this.shelf.reagentAt(x, y)) {
+          this.tithe -= offer.cost;
+          offer.sold = true;
+          this.shelf.placeReagent(def, { x, y });
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  nextShelfRowCost(): number | null {
+    const idx = this.shelf.rows - SIM.SHELF_START_ROWS;
+    if (idx < 0 || idx >= SIM.SHELF_ROW_COST.length) return null;
+    return SIM.SHELF_ROW_COST[idx]!;
+  }
+
+  buyShelfRow(): boolean {
+    const cost = this.nextShelfRowCost();
+    if (cost === null || this.tithe < cost) return false;
+    this.tithe -= cost;
+    this.shelf.rows += 1;
+    return true;
+  }
+
+  sellRelic(uid: number): boolean {
+    if (this.shelf.relics.length <= 1) return false;
+    const removed = this.shelf.removeRelic(uid);
+    if (!removed) return false;
+    this.tithe += SIM.SELL_BACK_TITHE;
+    return true;
+  }
+
+  rerollShop(): boolean {
+    if (!this.shop) return false;
+    const cost = rerollCost(this.shop.rerollsDone);
+    if (this.tithe < cost) return false;
+    this.tithe -= cost;
+    this.shop.rerollsDone += 1;
+    this.shop = this.rollShop(this.shop.shopIndex, this.shop);
+    return true;
+  }
+
+  banishOffer(slotIndex: number): boolean {
+    if (!this.shop) return false;
+    const offer = this.shop.relicOffers[slotIndex];
+    if (!offer || offer.sold) return false;
+    const cost = banishCost(this.shop.banishesDone);
+    if (this.tithe < cost) return false;
+    this.tithe -= cost;
+    this.shop.banishesDone += 1;
+    this.shop.banishedIds.push(offer.id);
+    offer.sold = true;
+    return true;
+  }
+
+  proceedToNextCheckpoint(): void {
+    this.shop = null;
+    this.pendingRelic = null;
+    this.pendingReagent = null;
+    this.checkpointIndex += 1;
+    this.encounter = this.createCheckpointEncounter(this.checkpointIndex);
+  }
+}
+
+const SAVE_KEY = 'bezel_bone_3d_save_v1';
+const COLLECTION_KEY = 'bezel_bone_3d_collection_v1';
+
+export function loadCollection(): CollectionProgress {
+  try {
+    const raw = localStorage.getItem(COLLECTION_KEY);
+    if (raw) return JSON.parse(raw) as CollectionProgress;
+  } catch { /* ignore */ }
+  return {
+    discoveredRelics: ['knuckle_nail', 'ossuary_wick'],
+    defeatedEnemies: [],
+    highestVigilCleared: 0,
+    bestEndlessCheckpoint: 0,
+    dailyCompletedDates: [],
+    selectedPaletteId: 'reliquary_brass',
+  };
+}
+
+export function saveCollection(col: CollectionProgress): void {
+  try {
+    localStorage.setItem(COLLECTION_KEY, JSON.stringify(col));
+  } catch { /* ignore */ }
+}
+
+export function saveRunSummary(run: RunController): void {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      mode: run.mode,
+      seed: run.seed,
+      vigil: run.vigil,
+      kitId: run.kitId,
+      expandedRules: run.expandedRules,
+      checkpointIndex: run.checkpointIndex,
+      tithe: run.tithe,
+      shelfRows: run.shelf.rows,
+      relics: run.shelf.relics.map((r) => ({ id: r.def.id, x: r.origin.x, y: r.origin.y, rot: r.rotation })),
+    }));
+  } catch { /* ignore */ }
+}
+
+export function hasSavedRun(): boolean {
+  try {
+    return Boolean(localStorage.getItem(SAVE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function loadSavedRun(): RunController | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw) as {
+      mode: GameMode; seed: number; vigil: number; kitId: string; expandedRules: boolean;
+      checkpointIndex: number; tithe: number; shelfRows: number;
+      relics: { id: string; x: number; y: number; rot: number }[];
+    };
+    const run = new RunController({
+      mode: data.mode,
+      seed: data.seed,
+      vigil: data.vigil,
+      kitId: data.kitId,
+      expandedRules: data.expandedRules,
+    });
+    run.checkpointIndex = data.checkpointIndex;
+    run.tithe = data.tithe;
+    run.shelf = new Shelf(data.shelfRows, data.expandedRules);
+    for (const r of data.relics) {
+      const def = getRelic(r.id);
+      if (def) run.shelf.placeRelic(def, { x: r.x, y: r.y }, r.rot);
+    }
+    run.encounter = new Encounter(Math.min(run.checkpointIndex, SIM.CHECKPOINTS - 1), (run.seed + run.checkpointIndex * 7919) >>> 0, {
+      shelf: run.shelf,
+      vigil: run.vigil,
+      expandedRules: run.expandedRules,
+    });
+    run.encounter.start();
+    return run;
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,14 @@
+# Bezel & Bone: The Reliquary Engine
+# Built on CampAIgn v0.40.1 3D kit (@campaign/engine/kit3d).
+id: bezel_and_bone_3d
+title: "Bezel & Bone: The Reliquary Engine"
+tagline: A 3D Match-3 Spatial Reliquary Roguelike
+genre: 3d
+budgets: { draw_calls: 250, triangles: 1200000 }
+shots:
+  - { name: title, query: "", wait: 45 }
+local_systems:
+  frame: Near-orthographic 3/4 candlelit reliquary cabinet camera with clamped orbit inspection and responsive Desktop/Portrait/Landscape framing.
+  audio: Manifest-driven Web Audio loader for HomeAI Audio .ogg stems/SFX with zero-asset procedural synth fallbacks.
+  models: Manifest-driven GLB loader for HomeAI Artist models with graceful procedural PBR mesh fallbacks.
+  random: Multi-stream deterministic RNG (board, refill, shop, wake, per-column refillCols[0..6]) with draw counters and snapshot/restore for 2D golden-trace parity.

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "note": "HomeAI Artist (.glb) and HomeAI Audio (.ogg) integration manifest. List staged filenames here to enable automatic loading.",
+  "models": [],
+  "audio": []
+}

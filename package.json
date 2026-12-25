@@ -1,0 +1,32 @@
+{
+  "name": "bezel-and-bone-3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bezel & Bone: The Reliquary Engine — 3D Match-3 Spatial Reliquary Roguelike built on CampAIgn v0.40.1",
+  "scripts": {
+    "check": "node campaign.mjs check .",
+    "describe": "node campaign.mjs describe .",
+    "build": "node campaign.mjs build . --out dist",
+    "preview": "node campaign.mjs serve .",
+    "dev": "node campaign.mjs serve .",
+    "shoot": "node campaign.mjs shoot .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "npm run typecheck && npm test && npm run check && npm run build"
+  },
+  "dependencies": {
+    "@campaign/engine": "github:Pr0xyBug/CampAIgn#v0.40.1",
+    "preact": "11.3.0",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "2.10.6",
+    "@types/node": "26.6.12",
+    "@types/three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.5",
+    "vitest": "5.1.2"
+  }
+}
