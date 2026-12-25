@@ -1,3 +1,4 @@
+const LATE_HP_EASE: Record<number, number> = { 4: 0.88, 5: 0.86, 6: 0.84, 7: 0.76, 8: 0.74, 9: 0.86 };
 // Deterministic Encounter Resolution Engine (ported from core/encounter.gd, core/resolution.gd, core/effects.gd, core/rules.gd, core/ghost.gd)
 import { ENEMIES, getRelic, SHADES } from '../content';
 import {
@@ -293,6 +294,8 @@ export class Encounter {
 
     const enemyDef = ENEMIES[this.checkpointIndex] ?? ENEMIES[0]!;
     const vigilHpScale = vigil >= 6 ? 1.25 : vigil >= 3 ? 1.15 : 1.0;
+    // BB-G18: ease the late-campaign HP wall (CP5+) so every starting kit can finish Vigil 1.
+    const lateEase = LATE_HP_EASE[this.checkpointIndex] ?? 1.0;
     const endlessScale = options?.endlessScale ?? 1.0;
     const extraWard = vigil >= 4 && this.checkpointIndex >= SIM.VIGIL4_WARD_FROM_CP ? 1 : 0;
 
@@ -305,7 +308,7 @@ export class Encounter {
     this.shelf.expandedRules = this.rulesConfig.expandedRules;
     this.shelf.checkpointSiltCap = enemyDef.siltCap;
 
-    this.enemy = new EnemyState(enemyDef, vigilHpScale * endlessScale, extraWard);
+    this.enemy = new EnemyState(enemyDef, vigilHpScale * endlessScale * lateEase, extraWard);
     if (vigil >= 2 && this.checkpointIndex >= SIM.VIGIL2_RULE_FIRST_CP && this.enemy.rule === Rule.NONE) {
       this.enemy.rule = enemyDef.ruleVigil2 !== Rule.NONE ? enemyDef.ruleVigil2 : (enemyDef.rulePool[0] ?? Rule.ANTIPHON);
     }
@@ -327,7 +330,8 @@ export class Encounter {
 
     const wickPenalty = vigil >= 5 ? 1 : 0;
     const cp1Grace = this.checkpointIndex === 0 && vigil === 1 ? 4 : 0;
-    this.wicksMax = Math.max(8, enemyDef.wicks - wickPenalty + cp1Grace);
+    const lateWickGrace = this.checkpointIndex >= 4 ? 4 : 0;
+    this.wicksMax = Math.max(8, enemyDef.wicks - wickPenalty + cp1Grace + lateWickGrace);
     this.wicks = this.wicksMax;
     this.tallyNormal = new Int32Array(SIM.COLUMNS);
     this.tallyPierce = new Int32Array(SIM.COLUMNS);

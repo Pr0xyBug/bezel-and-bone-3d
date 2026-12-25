@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ENEMIES, KITS, PALETTES, REAGENTS, RELICS, RULES, SHADES, dailySeedForDate, getRelic, getSocketCells } from '../../content';
 import { Rule, SIM, Tile } from '../../content/types';
 import { Encounter, GhostState } from '../encounter';
+import { formatRelicMechanics } from '../../ui/relicSummary';
 import { computeFallPreview } from '../preview';
 import { RngStreams } from '../rng';
 import { RunController, loadSavedRun, saveRunSummary } from '../run';
@@ -427,6 +428,19 @@ describe('Round 2 Critic Fixes — Spatial Shop, Bridging Reagents, Ops/Triggers
       expect(loaded.encounter.enemy.maxHp).toBeGreaterThan(baseBezelHp);
     } finally {
       (globalThis as Record<string, unknown>).localStorage = prevLS;
+    }
+  });
+});
+
+describe('Round 3 Critic Fixes', () => {
+  it('BB-G17: zero-base piercing ops read "Pierces Ward" instead of "+0 Piercing Tally"', () => {
+    const ids = ['rusting_transept', 'iron_choirboy', 'iron_transept', 'rood_screen', 'root_of_iron', 'sevenfold_bramble'];
+    for (const id of ids) {
+      const def = getRelic(id);
+      expect(def, id).toBeTruthy();
+      const text = formatRelicMechanics(def!);
+      expect(text).toContain('Pierces Ward');
+      expect(text).not.toContain('+0 Piercing Tally');
     }
   });
 });

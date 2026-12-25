@@ -107,6 +107,12 @@ export class RunController {
       endlessScale,
     });
     enc.start();
+    // BB-G18: Acolyte and Verger open each checkpoint one charge closer to discharge.
+    if (this.kitId === 'acolyte' || this.kitId === 'verger') {
+      for (const r of this.shelf.relics) {
+        if (r.thresholdLive > 1) r.charge = Math.max(r.charge, 1);
+      }
+    }
     return enc;
   }
 

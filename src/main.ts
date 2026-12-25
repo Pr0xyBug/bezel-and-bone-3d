@@ -45,6 +45,7 @@ declare global {
       commitBestSwap: () => boolean;
       selectFirstRelic: () => void;
       jumpCheckpoint: (cpIndex: number) => void;
+      showDefeat: () => void;
       ensureArt: () => Promise<boolean>;
       getAudioCues: () => string[];
     };
@@ -195,6 +196,8 @@ async function boot(): Promise<void> {
     toggleLog() {
       audio.playCue('ui_click');
       showLog = !showLog;
+      // BB-A10: opening Why Log on compact viewports closes the Relic Inspector.
+      if (showLog && (window.innerWidth <= 900 || window.innerHeight <= 500)) selectedRelicUid = null;
       sync();
     },
     toggleGuide() {
@@ -212,6 +215,7 @@ async function boot(): Promise<void> {
     selectRelic(uid) {
       if (uid !== null && uid !== selectedRelicUid) audio.playCue('relic_pickup');
       selectedRelicUid = uid;
+      if (uid !== null && (window.innerWidth <= 900 || window.innerHeight <= 500)) showLog = false;
       sync();
     },
     previewBestSwap() {
@@ -395,6 +399,8 @@ async function boot(): Promise<void> {
       if (uid !== null && uid !== selectedRelicUid) audio.playCue('relic_pickup');
       else if (uid === null && selectedRelicUid !== null) audio.playCue('relic_lock');
       selectedRelicUid = uid;
+      // BB-A10: opening the Relic Inspector collapses the Why Log on compact viewports.
+      if (uid !== null && (window.innerWidth <= 900 || window.innerHeight <= 500)) showLog = false;
       sync();
     },
     onClickShelfCell() {
@@ -492,6 +498,13 @@ async function boot(): Promise<void> {
     selectFirstRelic: () => {
       const first = run.shelf.relics[0];
       selectedRelicUid = first ? first.uid : null;
+      if (selectedRelicUid !== null && (window.innerWidth <= 900 || window.innerHeight <= 500)) showLog = false;
+      sync();
+    },
+    showDefeat: () => {
+      run.encounter.won = false;
+      run.encounter.finished = true;
+      screen = 'summary';
       sync();
     },
     jumpCheckpoint: (cpIndex: number) => {

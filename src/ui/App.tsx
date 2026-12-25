@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   ENEMIES,
   KITS,
@@ -135,12 +135,23 @@ function RelicBadges({ def }: { def: RelicDef }) {
   );
 }
 
+
+/** BB-A18: keep whole words so shelf cells never clip mid-word ("Knuckle N"). */
+function shelfShortLabel(name: string): string {
+  return name.replace(/^The\s+/i, '').trim();
+}
+
 export function App({ state, actions }: { state: UiState; actions: UiActions }) {
   const [kitId, setKitId] = useState(KITS[0]!.id);
   const [vigil, setVigil] = useState(1);
   const [expandedRules, setExpandedRules] = useState(false);
   const [colTab, setColTab] = useState<'relics' | 'enemies' | 'rules' | 'palettes'>('relics');
   const [shopPick, setShopPick] = useState<ShopPick | null>(null);
+  const shelfPanelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!shopPick) return;
+    shelfPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [shopPick]);
   const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
   const [guideDismissed, setGuideDismissed] = useState(false);
 
@@ -332,7 +343,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 onClick={() => actions.startRun({ mode: 'daily', kitId, vigil: 1, expandedRules })}
               >
                 <img class="btn-icon" src={`${ART}/icons/icon_mode_daily.webp`} alt="" draggable={false} />
-                <span>Daily Reliquary <span class="nowrap">({state.todayIso})</span></span>
+                <span>Daily Reliquary <span class="daily-date nowrap">({state.todayIso})</span></span>
               </button>
               <button
                 class="btn"
@@ -495,7 +506,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
             }
           }}
         >
-          <div class="modal-card modal-shop">
+          <div class="modal-card modal-shop shop-card">
             <div class="modal-head">
               <div class="modal-title-block">
                 <div class="modal-title">THE TITHE SHOP</div>
@@ -532,7 +543,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
             <div class="modal-body">
               {/* BB-G01: Interactive 7xN Spatial Shelf Grid inside the Tithe Shop */}
-              <div class="shop-shelf-panel" data-testid="shop-shelf-grid">
+              <div class="shop-layout"><div class="shop-shelf-panel" ref={shelfPanelRef} data-testid="shop-shelf-grid">
                 <div class="shop-shelf-head">
                   <div class="setup-label obsidian-heading" style={{ marginBottom: 0 }}>
                     Reliquary Shelf ({run.shelf.rows}×7) — Depth Bands &amp; Sockets
@@ -633,7 +644,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                                     {signColor && <span class="pip-dot" style={{ background: signColor }} title="Sign" />}
                                     {thirstColor && <span class="pip-dot pip-thirst" style={{ background: thirstColor }} title="Thirst" />}
                                   </div>
-                                  {isOrigin && <span class="cell-name">{rel.def.name.replace(/^The\s+/, '').slice(0, 9)}</span>}
+                                  {isOrigin && <span class="cell-name">{shelfShortLabel(rel.def.name)}</span>}
                                   {isOpenSocket && <span class="socket-glyph" title="Open Reagent Socket">◎</span>}
                                 </div>
                               )}
@@ -655,6 +666,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 </div>
               </div>
 
+              <div class="shop-offers-col">
               <div class="setup-label obsidian-heading">Relic Offers</div>
               <div class="offer-grid">
                 {run.shop.relicOffers.map((offer, i) => {
@@ -769,6 +781,8 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                     </div>
                   );
                 })}
+              </div>
+              </div>
               </div>
             </div>
 

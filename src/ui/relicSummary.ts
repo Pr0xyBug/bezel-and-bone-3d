@@ -98,7 +98,12 @@ export function formatEffectOp(op: EffectOpDef): string {
   const body = (() => {
     switch (op.op) {
       case Op.TALLY: return `+${amt} Tally${tgtSuffix}`;
-      case Op.PIERCE: return `+${amt} Piercing Tally${tgtSuffix}`;
+      case Op.PIERCE:
+        // BB-G17: a zero-base pierce with no scalar is the Ward-piercing keyword, not "+0".
+        if (op.base === 0 && (op.scalar === Scalar.NONE || !scalarLabel(op.scalar, op.tileFrom))) {
+          return `Pierces Ward${tgtSuffix}`;
+        }
+        return `+${amt} Piercing Tally${tgtSuffix}`;
       case Op.FERVOUR: return `+${op.base > 2 ? (op.base / 100).toFixed(2) : amt} Fervour`;
       case Op.TEMPER: return `+${amt} Temper`;
       case Op.WICK: return `${op.base >= 0 ? '+' : ''}${amt} Wick`;

@@ -142,6 +142,8 @@ export class ReliquaryArt {
   private cabinetFrame: THREE.Object3D | null = null;
   private shelfCase: THREE.Object3D | null = null;
   private alcoveRimLight: THREE.PointLight | null = null;
+  private shelfBadges: Array<{ x: number; y: number; z: number; kind: 'sign' | 'thirst' | 'charge'; tile: number; on: boolean }> = [];
+  private badgeMeshes: THREE.InstancedMesh[] = [];
   private pipGeo = new THREE.BoxGeometry(0.14, 0.14, 0.08);
   private chargeBarGeo = new THREE.BoxGeometry(0.66, 0.08, 0.06);
   private pipMats = Array.from({ length: TILE_COUNT }, (_, idx) => {
@@ -240,12 +242,17 @@ export class ReliquaryArt {
     const env = (n: string) => this.templates.get(`env/${n}`)!;
     placeClone(env('env_workbench'), g, [0, 0, 0]);
     const backdrop = placeClone(env('env_chapel_backdrop'), g, [0, 0, -4.6]);
-    // Extend dark stone chapel nave wings so widescreen / orbit never shows raw #000000 void strips (BB-A06/BB-M04)
-    const wingMat = new THREE.MeshStandardMaterial({ color: '#1d1714', roughness: 0.94, metalness: 0.04 });
-    const wingGeo = new THREE.PlaneGeometry(58, 36);
-    const naveBack = new THREE.Mesh(wingGeo, wingMat);
-    naveBack.position.set(0, 10, -5.25);
-    g.add(naveBack);
+    // BB-M12: Do NOT place an opaque naveBack plane in front of env_chapel_backdrop.
+    // The widened 62.10u backdrop already fills widescreen/orbit frustums; a plane at z=-5.25
+    // sat in front of the carved stone wall (worldZ -5.35..-7.35) and hid the masonry + lancets.
+    // A safety backer, if ever needed, must sit behind the whole backdrop (z <= -7.6).
+    const naveSafety = new THREE.Mesh(
+      new THREE.PlaneGeometry(72, 40),
+      new THREE.MeshStandardMaterial({ color: '#241c17', roughness: 0.96, metalness: 0.02 }),
+    );
+    naveSafety.position.set(0, 10, -7.7);
+    naveSafety.name = 'naveSafetyBacker';
+    g.add(naveSafety);
     void backdrop;
 
     this.cabinetFrame = placeClone(env('env_cabinet_frame'), g, [0, CABINET_Y, CABINET_Z]);
@@ -474,7 +481,9 @@ export class ReliquaryArt {
     }
 
     // Relics
+    this.shelfBadges = [];
     for (const inst of shelf.relics) this.addRelic(inst, enc, inst.uid === selectedRelicUid);
+    this.flushShelfBadges();
 
     // Reagents
     for (const rg of shelf.reagents) {
@@ -627,36 +636,39 @@ export class ReliquaryArt {
       holder.add(o);
     }
 
-    // BB-A11: Glanceable on-shelf Sign/Thirst enamel pips & miniature glowing charge gauge
-    const uiOverlay = new THREE.Group();
-    if (inst.def.sign >= 0 && inst.def.sign < TILE_COUNT) {
-      const signPip = new THREE.Mesh(this.pipGeo, this.pipMats[inst.def.sign]!);
-      signPip.position.set(-bw * 0.34, bh * 0.34, 0.54);
-      uiOverlay.add(signPip);
-    }
-    inst.def.thirst.slice(0, 2).forEach((th, idx) => {
-      if (th >= 0 && th < TILE_COUNT) {
-        const thPip = new THREE.Mesh(this.pipGeo, this.pipMats[th]!);
-        thPip.scale.setScalar(0.85);
-        thPip.position.set(bw * 0.34 - idx * 0.16, bh * 0.34, 0.54);
-        uiOverlay.add(thPip);
+    // BB-A11: record glanceable Sign / Thirst / Charge markers; flushed as shared InstancedMeshes.
+    {
+      const lw = (maxX - minX + 1) * ART_CELL;
+      const lh = (maxY - minY + 1) * ART_CELL;
+      const baseY = cy - lh / 2 + 0.17;
+      const z = SHELF_FRONT_Z + 0.62;
+      // Lay Sign (round) + Thirst (square) + charge pips in one row centred on the plaque bottom.
+      const marks: Array<{ kind: 'sign' | 'thirst'; tile: number }> = [];
+      if (inst.def.sign >= 0 && inst.def.sign < TILE_COUNT) marks.push({ kind: 'sign', tile: inst.def.sign });
+      for (const th of inst.def.thirst.slice(0, 2)) {
+        if (th >= 0 && th < TILE_COUNT) marks.push({ kind: 'thirst', tile: th });
       }
-    });
-    if (inst.thresholdLive > 0) {
-      const barWMax = Math.min(1.3, bw * 0.88);
-      const bg = new THREE.Mesh(this.chargeBarGeo, this.chargeBgMat);
-      bg.scale.set(barWMax, 1, 1);
-      bg.position.set(0, -bh * 0.38, 0.53);
-      uiOverlay.add(bg);
-      if (fillRatio > 0) {
-        const fg = new THREE.Mesh(this.chargeBarGeo, this.chargeFillMat);
-        const barW = barWMax * fillRatio;
-        fg.scale.set(barW, 1.15, 1.2);
-        fg.position.set(-((barWMax - barW) * 0.66) / 2, -bh * 0.38, 0.55);
-        uiOverlay.add(fg);
+      const slots = inst.thresholdLive > 0 ? Math.min(6, Math.max(1, inst.thresholdLive)) : 0;
+      const filled = slots ? Math.round(fillRatio * slots) : 0;
+      const markSpan = 0.20;
+      const pipSpan = 0.085;
+      const marksW = marks.length ? (marks.length - 1) * markSpan + 0.16 : 0;
+      const pipsW = slots ? (slots - 1) * pipSpan + 0.06 : 0;
+      const gap = marks.length && slots ? 0.06 : 0;
+      const totalW = marksW + gap + pipsW;
+      let x = cx - totalW / 2 + (marks.length ? 0.08 : 0);
+      for (const m of marks) {
+        this.shelfBadges.push({ x, y: baseY, z, kind: m.kind, tile: m.tile, on: true });
+        x += markSpan;
+      }
+      if (slots) {
+        let px = cx - totalW / 2 + marksW + gap + 0.03;
+        for (let i = 0; i < slots; i++) {
+          this.shelfBadges.push({ x: px, y: baseY, z, kind: 'charge', tile: -1, on: i < filled });
+          px += pipSpan;
+        }
       }
     }
-    pivot.add(uiOverlay);
 
     // Cracked Kindle relics carry the Phase 2 crack decal across the front face.
     if (inst.cracked) {
@@ -674,6 +686,64 @@ export class ReliquaryArt {
     // Sign gem on the anchor cell (front face), kept from the procedural slice for readability.
     this.host.relicGroup.add(pivot);
     void bw;
+  }
+
+
+  private flushShelfBadges(): void {
+    // BB-A11: one InstancedMesh per tile colour (no instanceColor dependency) so Sign/Thirst enamel reads crisply.
+    if (this.badgeMeshes.length === 0) {
+      const rimGeo = new THREE.CircleGeometry(0.125, 18);
+      const signGeo = new THREE.CircleGeometry(0.094, 18);
+      const thirstGeo = new THREE.BoxGeometry(0.16, 0.16, 0.02);
+      const chargeGeo = new THREE.BoxGeometry(0.072, 0.072, 0.02);
+      const mk = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+        const m = new THREE.InstancedMesh(geo, mat, 128);
+        m.frustumCulled = false;
+        m.renderOrder = 5;
+        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.badgeMeshes.push(m);
+        return m;
+      };
+      const basic = (hex: string) => new THREE.MeshBasicMaterial({ color: hex, depthTest: false, toneMapped: false });
+      mk(rimGeo, basic('#1a1008')); // 0 dark rim
+      mk(rimGeo, basic('#f3d58a')); // 1 brass rim
+      for (let t = 0; t < TILE_COUNT; t++) mk(signGeo, basic(TILE_COLORS[t as TileType] ?? '#e8e0ce')); // 2.. sign
+      for (let t = 0; t < TILE_COUNT; t++) mk(thirstGeo, basic(TILE_COLORS[t as TileType] ?? '#e8e0ce')); // thirst
+      mk(chargeGeo, basic('#ffe08a'));
+      mk(chargeGeo, basic('#6b5436'));
+    }
+    const buckets: THREE.Matrix4[][] = this.badgeMeshes.map(() => []);
+    const q = new THREE.Quaternion();
+    const push = (bucket: number, x: number, y: number, z: number, sx = 1, sy = 1) => {
+      buckets[bucket]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, 1)));
+    };
+    const SIGN0 = 2;
+    const THIRST0 = 2 + TILE_COUNT;
+    const CHARGE_ON = 2 + TILE_COUNT * 2;
+    const CHARGE_OFF = CHARGE_ON + 1;
+    for (const b of this.shelfBadges) {
+      if (b.kind === 'charge') {
+        push(b.on ? CHARGE_ON : CHARGE_OFF, b.x, b.y, b.z + 0.01);
+        continue;
+      }
+      const tile = Math.max(0, Math.min(TILE_COUNT - 1, b.tile));
+      if (b.kind === 'sign') {
+        push(1, b.x, b.y, b.z, 1.08, 1.08);
+        push(SIGN0 + tile, b.x, b.y, b.z + 0.01);
+      } else {
+        // Thirst is a square plaque with a dark outline so it reads apart from the round Sign.
+        push(0, b.x, b.y, b.z, 0.92, 0.92);
+        push(THIRST0 + tile, b.x, b.y, b.z + 0.01);
+      }
+    }
+    this.badgeMeshes.forEach((mesh, i) => {
+      const mats = buckets[i]!;
+      for (let k = 0; k < mats.length; k++) mesh.setMatrixAt(k, mats[k]!);
+      mesh.count = mats.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.visible = mats.length > 0;
+      this.host.relicGroup.add(mesh);
+    });
   }
 
   private vfxTextures = new Map<string, THREE.Texture | null>();

@@ -847,7 +847,8 @@ button, input, select {
   border-radius: 8px;
   padding: 10px 12px;
 }
-.guide-step strong { color: #f6d88c; display: block; margin-bottom: 3px; }
+.guide-step > strong { color: #f6d88c; display: block; margin-bottom: 3px; }
+.guide-step p strong { color: #f6d88c; display: inline; margin: 0; }
 .guide-step p { margin: 0; line-height: 1.45; }
 
 /* BB-G04: Mechanical Rule Summary & Badges */
@@ -1336,4 +1337,261 @@ button, input, select {
 /* Ensure Desktop inspector clears .hud-top with 0px overlap */
 @media (min-width: 641px) and (min-height: 461px) {
   .inspector-card { top: 76px !important; bottom: auto !important; }
+}
+
+
+/* ==========================================================================
+   ROUND 3 SIGN-OFF (BB-M12, BB-A10/A11/A13..A19, BB-G14..G18)
+   ========================================================================== */
+
+/* BB-A14: keep the Daily date on one line */
+.daily-date, .nowrap { white-space: nowrap; }
+
+/* BB-A15: no orphan word on the defeat line */
+.summary-prose { text-wrap: balance; }
+
+/* BB-A18: intentional two-line shelf labels, never mid-word ellipsis */
+.cell-name {
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: clip;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+  font-size: 8px;
+  line-height: 1.05;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+/* BB-A16 / BB-G14: compact Tithe Shop — shelf beside offers on wide/landscape */
+.shop-card { width: min(1120px, 98vw); }
+.shop-layout { display: block; }
+.shop-offers-col { min-width: 0; }
+@media (min-width: 900px) and (min-height: 461px) {
+  .shop-layout {
+    display: grid;
+    grid-template-columns: minmax(300px, 0.82fr) minmax(0, 1.35fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .shop-shelf-panel {
+    position: sticky;
+    top: 0;
+    margin-bottom: 0;
+    padding: 8px 8px;
+  }
+  .shop-shelf-panel .shelf-cell { height: 34px; }
+  .shop-offers-col .offer-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .shop-offers-col .offer-card { padding: 6px 8px; gap: 3px; }
+  .shop-offers-col .offer-desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .shop-offers-col .offer-mech { font-size: 10px; padding: 3px 5px; margin: 2px 0; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .shop-layout {
+    display: grid;
+    grid-template-columns: minmax(250px, 0.9fr) minmax(0, 1.25fr);
+    gap: 8px;
+    align-items: start;
+  }
+  .shop-shelf-panel {
+    position: sticky;
+    top: 0;
+    margin-bottom: 0;
+    padding: 6px;
+  }
+  .shop-shelf-panel .shelf-hint { display: none; }
+  .shop-shelf-panel .shelf-cell { height: 28px; }
+  .shop-offers-col .offer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .shop-offers-col .offer-desc { display: none; }
+  .shop-offers-col .offer-card { padding: 5px 7px; gap: 2px; }
+  .shop-card .modal-head { padding-bottom: 4px; margin-bottom: 6px; }
+}
+@media (max-width: 640px) {
+  /* BB-A16: sticky NEXT CHECKPOINT footer must never cover an offer */
+  .shop-card .modal-body { padding-bottom: 84px; }
+  .shop-shelf-panel { padding: 6px 6px; margin-bottom: 8px; }
+  .shop-shelf-panel .shelf-cell { height: 34px; }
+}
+
+/* BB-A17 / BB-G15: landscape Fall Preview docks in the left gutter, clear of the board */
+@media (max-height: 500px) and (orientation: landscape) {
+  .preview-banner {
+    position: fixed !important;
+    left: 8px !important;
+    top: 52px !important;
+    right: auto !important;
+    transform: none !important;
+    width: 196px;
+    max-width: 210px !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    z-index: 22;
+  }
+}
+
+/* BB-A10 / BB-A19: inspector above Why Log; portrait log sits above bottom HUD */
+.inspector-card { z-index: 28; }
+.log-drawer { z-index: 18; }
+@media (max-width: 640px) {
+  .log-drawer {
+    bottom: calc(62px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: 28vh;
+  }
+  .inspector-card { z-index: 32 !important; }
+}
+
+/* BB-A13: landscape title pills stay >= 28px; secondary actions in a 2x2 grid; no zoom shrink */
+@media (max-height: 500px) and (orientation: landscape) {
+  .title-card {
+    zoom: 1 !important;
+    display: grid !important;
+    grid-template-columns: 1.15fr 0.85fr;
+    column-gap: 12px;
+    width: min(820px, 98vw) !important;
+    padding: 6px 12px !important;
+    max-height: calc(100dvh - 12px);
+    overflow: hidden;
+  }
+  .title-card > .title-logo,
+  .title-card > .title-eyebrow,
+  .title-card > .title-sub,
+  .title-card > .title-h1 { grid-column: 1 / -1; }
+  .title-logo { width: 168px !important; max-height: 36px !important; }
+  .title-eyebrow { font-size: 8px; }
+  .title-card .setup-grid { grid-column: 1; margin-bottom: 4px; }
+  .title-card .toggle-row { grid-column: 1; margin: 0; padding: 4px 8px; }
+  .title-card .title-actions {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 6px !important;
+    align-content: center;
+  }
+  .title-actions .btn-primary { grid-column: 1 / -1; }
+  .kit-desc { display: none; }
+  .pill {
+    min-height: 28px !important;
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+  .title-overlay { align-items: center !important; overflow: hidden !important; }
+}
+
+/* BB-A13: portrait title card clears the top edge */
+@media (max-width: 520px) and (orientation: portrait) {
+  .title-overlay {
+    align-items: flex-start !important;
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+  .title-card { margin-top: 0; }
+}
+
+/* Round 3 follow-up: landscape title must stay a readable vertical stack (grid override broke it) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .title-card {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    zoom: 1 !important;
+    width: min(780px, 98vw) !important;
+    padding: 4px 12px 6px !important;
+    max-height: calc(100dvh - 8px);
+    overflow: hidden;
+  }
+  .title-logo { width: 150px !important; max-height: 28px !important; margin: 0 auto !important; }
+  .title-eyebrow { display: none; }
+  .setup-grid { grid-template-columns: 1fr 1fr !important; margin-bottom: 4px !important; }
+  .title-card .setup-grid, .title-card .toggle-row, .title-card .title-actions { grid-column: auto; grid-row: auto; }
+  .toggle-row { margin-bottom: 4px !important; padding: 3px 8px !important; }
+  .toggle-hint { display: none; }
+  .title-actions {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 5px !important;
+  }
+  .title-actions .btn { padding: 4px 8px !important; min-height: 28px; font-size: 12px; }
+  .title-actions .btn-primary { grid-column: 1 / -1; min-height: 30px; }
+  .pill { min-height: 28px !important; }
+}
+
+/* Portrait title: fit the full card, including bottom actions, inside 844px */
+@media (max-width: 520px) and (orientation: portrait) {
+  .title-logo { max-height: 48px !important; }
+  .title-card { padding: 8px 12px !important; }
+  .title-sub { margin-bottom: 6px; }
+  .setup-grid { gap: 6px; margin-bottom: 6px; }
+  .setup-box { padding: 6px 8px; }
+  .toggle-row { margin-bottom: 6px; padding: 6px 8px; }
+  .title-actions { gap: 6px; }
+  .title-actions .btn { padding: 7px 8px; }
+}
+
+/* Compact offer cards so BUY/BANISH sit above the fold */
+@media (min-width: 900px) and (min-height: 461px) {
+  .shop-offers-col .offer-desc { display: none; }
+  .shop-offers-col .offer-card { min-height: 0; }
+  .shop-offers-col .offer-foot { padding-top: 3px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .shop-card .modal-head { padding: 4px 8px !important; margin-bottom: 4px !important; }
+  .shop-card .modal-subtitle { display: none; }
+  .shop-offers-col .offer-mech { font-size: 10px; }
+  .shop-offers-col .relic-badges { margin: 1px 0; }
+}
+@media (max-width: 640px) {
+  .shop-card .modal-body { padding-bottom: 96px; }
+  .cell-name { font-size: 7px; letter-spacing: -0.01em; }
+}
+
+@media (max-width: 640px) {
+  .cell-name {
+    font-size: 6.5px !important;
+    overflow-wrap: normal !important;
+    word-break: keep-all !important;
+    line-height: 1.05;
+  }
+}
+
+/* Round 3 follow-up: BUY + BANISH on one row, tighter cards, so offers clear the fold */
+.offer-foot { flex-wrap: nowrap; }
+.offer-foot .btn { flex: 1 1 auto; }
+@media (min-width: 900px) and (min-height: 461px) {
+  .shop-offers-col .offer-card { padding: 5px 7px; gap: 2px; }
+  .shop-offers-col .relic-badges { margin: 1px 0; }
+  .shop-offers-col .offer-foot { padding-top: 2px; }
+  .shop-card .modal-body { padding-bottom: 2px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .shop-offers-col .offer-desc { display: none; }
+  .shop-offers-col .offer-card { padding: 3px 6px; gap: 1px; }
+  .shop-offers-col .offer-name { font-size: 11px; }
+  .shop-offers-col .offer-mech { font-size: 9px; padding: 2px 4px; margin: 1px 0; }
+  .shop-offers-col .relic-badges { margin: 0; gap: 2px; }
+  .shop-offers-col .tile-badge { padding: 0 4px; font-size: 9px; }
+  .shop-offers-col .offer-foot { padding-top: 2px; }
+  .shop-offers-col .offer-foot .btn { padding: 2px 6px; font-size: 10px; }
+  .shop-shelf-panel .shelf-cell { height: 24px; }
+}
+@media (max-width: 640px) {
+  .shop-shelf-panel .shelf-hint { display: none; }
+  .shop-shelf-panel .shelf-cell { height: 30px; }
+  .shop-shelf-panel { padding: 4px; margin-bottom: 6px; }
+  .offer-desc { display: none; }
+  .offer-card { padding: 6px 8px; gap: 3px; }
 }
