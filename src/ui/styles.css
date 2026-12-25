@@ -1595,3 +1595,96 @@ button, input, select {
   .offer-desc { display: none; }
   .offer-card { padding: 6px 8px; gap: 3px; }
 }
+
+/* ==========================================================================
+   ROUND 4 SIGN-OFF (BB-G19, BB-G20, BB-A18) — Tithe Shop UI/CSS only
+   ========================================================================== */
+
+/* BB-A18: Sign/Thirst pips are a dedicated in-flow band ABOVE the relic name (never painted over the label) */
+.shop-shelf-panel .cell-relic {
+  justify-content: flex-start;
+  gap: 1px;
+  padding-top: 1px;
+}
+.shop-shelf-panel .cell-pips {
+  position: static;
+  flex: 0 0 auto;
+  justify-content: center;
+  align-items: center;
+  height: 6px;
+  min-height: 6px;
+  gap: 2px;
+}
+.shop-shelf-panel .cell-pips:empty { visibility: hidden; }
+.shop-shelf-panel .pip-dot { width: 5px; height: 5px; }
+.shop-shelf-panel .cell-name {
+  flex: 0 1 auto;
+  margin-top: 1px;
+  max-width: 100%;
+}
+
+/* BB-G20: BUY/Placing… + BANISH always fit inside the offer card (0px overflow) */
+.offer-foot { flex-wrap: nowrap; gap: 4px; min-width: 0; }
+.offer-foot .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 2px;
+  border-width: 8px 5px;
+  font-size: 10.5px;
+  letter-spacing: 0;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+/* BB-G19: Landscape 844x390 — all 7 columns A–G and rows S1–S3 fully visible, placement bar on one line */
+@media (max-height: 500px) and (orientation: landscape) {
+  .shop-layout {
+    grid-template-columns: minmax(340px, 46%) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .shop-shelf-panel { padding: 4px 6px; }
+  .shop-shelf-panel .shelf-grid-wrap { overflow-x: hidden; gap: 2px; }
+  .shop-shelf-panel .shelf-col-headers,
+  .shop-shelf-panel .shelf-grid-row {
+    grid-template-columns: 36px repeat(7, minmax(0, 1fr));
+    gap: 2px;
+    min-width: 0;
+  }
+  .shop-shelf-panel .shelf-cell { height: 36px; min-width: 0; padding: 1px; }
+  .shop-shelf-panel .band-badge { font-size: 8.5px; padding: 2px 1px; letter-spacing: 0; }
+  .shop-shelf-panel .cell-name { font-size: 7.5px !important; line-height: 1.05; -webkit-line-clamp: 2; }
+  .shop-shelf-panel .shop-shelf-head {
+    flex-wrap: wrap;
+    gap: 3px 6px;
+    margin-bottom: 4px;
+    min-height: 22px;
+  }
+  /* placement controls get their own full-width single line under the shelf title */
+  .shop-shelf-panel .shop-shelf-head .shop-shelf-controls {
+    flex: 1 1 100%;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .shop-shelf-panel .shop-shelf-head .shop-shelf-controls:not(:has(.pick-banner)) { display: none; }
+  .shop-shelf-panel .shop-shelf-controls {
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+  }
+  .shop-shelf-panel .pick-banner {
+    font-size: 9.5px;
+    padding: 1px 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .shop-shelf-panel .shop-shelf-controls .btn {
+    font-size: 9.5px;
+    padding: 1px 5px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .shop-offers-col .offer-foot .btn { padding: 2px 2px; border-width: 6px 5px; font-size: 10px; }
+}

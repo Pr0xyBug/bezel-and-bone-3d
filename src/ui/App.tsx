@@ -708,7 +708,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                           {offer.sold
                             ? 'Sold'
                             : isPlacingThis
-                              ? 'Pick Cell ↑'
+                              ? 'Placing…'
                               : !hasRoom
                                 ? 'Shelf Full'
                                 : `Buy (${offer.cost}T)`}
@@ -772,7 +772,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                           {offer.sold
                             ? 'Sold'
                             : isPlacingThis
-                              ? 'Pick Cell ↑'
+                              ? 'Placing…'
                               : !hasRoom
                                 ? 'Shelf Full'
                                 : `Buy (${offer.cost}T)`}
