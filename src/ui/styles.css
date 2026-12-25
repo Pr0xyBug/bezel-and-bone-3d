@@ -1979,3 +1979,40 @@ button, input, select {
   .hud-stats .btn-sm { padding: 3px 6px !important; }
   .hud-stats .stat-chip { padding: 2px 5px; }
 }
+
+/* ==========================================================================
+   BB-A24: mobile Tithe Shop offer cards — badges on at most 2 rows, Buy/Banish clear
+   ========================================================================== */
+
+/* Landscape 844x390: put Needs right after Spawns so Spawns + Needs share row 1 and Charges from takes row 2 */
+@media (max-height: 500px) and (orientation: landscape) {
+  .shop-offers-col .relic-badges > .tile-badge:has(.tile-icon) { order: 0; }
+  .shop-offers-col .relic-badges > .tile-badge:has(.tile-icon) ~ .tile-badge:has(.tile-icon) { order: 2; }
+  .shop-offers-col .relic-badges > .tile-badge:not(:has(.tile-icon)) { order: 1; }
+  .shop-offers-col .relic-badges { gap: 1px 3px; }
+  .shop-offers-col .relic-badges .tile-badge { padding: 0 3px; }
+  .shop-offers-col .offer-card { padding-top: 2px; padding-bottom: 2px; }
+  .shop-offers-col .tag-row { margin: 1px 0 2px; }
+  .shop-offers-col .offer-mech { margin: 0; }
+  .shop-offers-col .offer-foot { padding-top: 1px; }
+}
+
+/* Portrait 390x844: while placing/moving, compact the shelf placement controls and offer spacing
+   so the first offer's Buy/Banish row clears the sticky Next Checkpoint bar */
+@media (max-width: 640px) and (orientation: portrait) {
+  .shop-shelf-panel:has(.pick-banner) .shop-shelf-head { gap: 3px; margin-bottom: 4px; }
+  .shop-shelf-panel:has(.pick-banner) .shop-shelf-controls { gap: 3px 4px; }
+  .shop-shelf-panel:has(.pick-banner) .shop-shelf-controls .btn {
+    padding: 1px 6px;
+    border-width: 5px 6px;
+    font-size: 10.5px;
+  }
+  .shop-shelf-panel:has(.pick-banner) .pick-banner { padding: 1px 6px; }
+  .shop-shelf-panel:has(.pick-banner) { margin-bottom: 4px; }
+  .shop-layout:has(.pick-banner) .shop-offers-col .offer-card { padding-top: 4px; padding-bottom: 4px; gap: 2px; }
+  .shop-layout:has(.pick-banner) .shop-offers-col .relic-badges { margin: 1px 0; gap: 3px; }
+  .shop-layout:has(.pick-banner) .shop-offers-col .tag-row { margin: 0 0 1px; }
+  .shop-layout:has(.pick-banner) .shop-offers-col .offer-mech { margin: 1px 0; padding-top: 3px; padding-bottom: 3px; }
+  .shop-layout:has(.pick-banner) .shop-offers-col .offer-foot { padding-top: 3px; }
+  .shop-layout:has(.pick-banner) .shop-offers-col > .setup-label { margin-bottom: 3px; }
+}
