@@ -2,7 +2,7 @@
 // Built on CampAIgn v0.40.1 kit3d (three/webgpu with WebGL2 fallback on software WebGPU adapters).
 import * as THREE from 'three/webgpu';
 import { createApp, type App } from '@campaign/engine/kit3d/app';
-import { SIM, TILE_COLORS, TILE_COUNT, Tag, Tile, type SwapMove, type TileType } from '../content/types';
+import { SIM, TILE_COLORS, TILE_COUNT, Tag, Tile, type PaletteDef, type SwapMove, type TileType } from '../content/types';
 import type { Encounter, TurnOutcome } from '../sim/encounter';
 import type { FallPreview } from '../sim/preview';
 import { relicMaws, type RelicInstance } from '../sim/shelf';
@@ -121,6 +121,7 @@ export class ReliquaryScene {
   private dummy = new THREE.Object3D();
   private art: ReliquaryArt | null = null;
   private screenMode = 'title';
+  private activePalette: PaletteDef | null = null;
   private artRequested = false;
   private artReadyPromise: Promise<boolean> | null = null;
   private fallbackObjects: THREE.Object3D[] = [];
@@ -153,9 +154,9 @@ export class ReliquaryScene {
       near: 0.2,
       far: 120,
     });
-    app.scene.background = new THREE.Color('#130e0b');
-    app.scene.fog = new THREE.FogExp2('#130e0b', 0.012);
-    app.renderer.toneMappingExposure = 1.28;
+    app.scene.background = new THREE.Color('#15100d');
+    app.scene.fog = new THREE.FogExp2('#15100d', 0.016);
+    app.renderer.toneMappingExposure = 1.22;
     return new ReliquaryScene(app, callbacks);
   }
 
@@ -194,6 +195,7 @@ export class ReliquaryScene {
         const ok = await art.load();
         if (!ok) return false;
         this.art = art;
+        if (this.activePalette) art.applyPalette(this.activePalette);
         if (this.currentEnc) {
           this.syncState(this.currentEnc, this.selectedTile, this.selectedRelicUid, this.currentPreview);
         }
@@ -226,6 +228,24 @@ export class ReliquaryScene {
   setScreenMode(mode: string): void {
     this.screenMode = mode;
     this.art?.setScreenMode(mode);
+    if (this.currentEnc) this.art?.syncProps(this.currentEnc);
+  }
+
+  applyPalette(palette: PaletteDef): void {
+    this.activePalette = palette;
+    this.art?.applyPalette(palette);
+    for (let idx = 0; idx < TILE_COUNT; idx++) {
+      const hex = palette.tiles[idx as TileType];
+      const m = this.tileInstanced[idx]?.material as THREE.MeshStandardMaterial | undefined;
+      if (hex && m) {
+        m.color.set(hex);
+        m.emissive.set(hex);
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--gold', palette.tiles[Tile.WAX] ?? '#c89b4b');
+      document.documentElement.style.setProperty('--crimson', palette.tiles[Tile.BLOOD] ?? '#932b36');
+    }
   }
 
   resetCamera(): void {
@@ -245,7 +265,7 @@ export class ReliquaryScene {
     this.rootGroup.add(this.enemyGroup);
 
     // Warm chapel studio lighting
-    const hemi = new THREE.HemisphereLight('#f5d8a8', '#221712', 0.85);
+    const hemi = new THREE.HemisphereLight('#f0d0a0', '#1c1410', 0.64);
     scene.add(hemi);
 
     const key = new THREE.DirectionalLight('#ffe4ba', 1.6);
@@ -581,26 +601,25 @@ export class ReliquaryScene {
     const aspect = w / Math.max(1, h);
     const cam = this.app.camera as THREE.PerspectiveCamera;
 
-    const wantFov = aspect < 0.72 ? 40 : 32;
+    const isPortrait = aspect < 0.72;
+    const isMobileLandscape = aspect > 1.85 && h < 500;
+    const wantFov = isPortrait ? 41 : 33;
     if (Math.abs(cam.fov - wantFov) > 0.01) {
       cam.fov = wantFov;
       cam.updateProjectionMatrix();
     }
-    const centerY = aspect < 0.72 ? 8.9 : 8.6;
+    const tallBonus = this.lastBoardRows >= 8 ? 0.35 : 0;
+    const centerY = isPortrait ? 9.5 + tallBonus : isMobileLandscape ? 9.4 + tallBonus : 9.15 + tallBonus * 0.6;
     void CELL;
 
-    // Artist cabinet spans roughly y 0..20 and x -7.5..8.5 (candle clock .. enemy alcove).
     let dist: number;
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
-    if (aspect < 0.72) {
-      // Portrait mobile (390x844): frame the cabinet itself as the hero, close enough that the
-      // candle clock / enemy alcove side props no longer intrude as half-clipped slivers at the edges.
-      dist = Math.max(24.0, 4.75 / (tanHalf * aspect));
-    } else if (aspect > 1.95 && h < 500) {
-      // Landscape mobile (844x390): frame the full cabinet height tightly in the wide viewport
-      dist = 33.0;
+    if (isPortrait) {
+      dist = Math.max(25.8, 5.1 / (tanHalf * aspect));
+    } else if (isMobileLandscape) {
+      dist = 36.5 + (this.lastBoardRows >= 8 ? 1.5 : 0);
     } else {
-      dist = 33.5;
+      dist = 35.8;
     }
 
     const r = dist;
@@ -929,7 +948,7 @@ export class ReliquaryScene {
   private syncEnemy(enc: Encounter): void {
     if (this.art?.ready) {
       this.art.syncEnemy(enc);
-      this.ghostVeil.visible = enc.ghost !== null;
+      this.ghostVeil.visible = false;
       if (this.art.hasActiveStatue()) return;
     }
     const hpRatio = Math.max(0, enc.enemy.hp / Math.max(1, enc.enemy.maxHp));
@@ -941,16 +960,19 @@ export class ReliquaryScene {
     this.clearGroup(this.previewGroup);
     if (!preview || !preview.legal) return;
 
-    const beamHeight = enc.shelf.rows * CELL + 0.8;
+    const beamTopY = 7.36;
+    const beamBotY = shelfRowToY(enc.shelf.rows - 1) - 0.44;
+    const beamHeight = Math.max(0.5, beamTopY - beamBotY);
+    const beamCenterY = (beamTopY + beamBotY) / 2;
     for (const colPrev of preview.columns) {
       const primaryTile = colPrev.shards[0]?.tile ?? Tile.BONE;
       const beamMat = new THREE.MeshBasicMaterial({
         color: TILE_COLORS[primaryTile],
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.26,
       });
       const beam = new THREE.Mesh(new THREE.BoxGeometry(0.28, beamHeight, 0.08), beamMat);
-      beam.position.set(colToX(colPrev.col), 7.4 - beamHeight / 2 + 0.2, 0.5);
+      beam.position.set(colToX(colPrev.col), beamCenterY, 0.5);
       this.previewGroup.add(beam);
 
       if (colPrev.overflowGrains > 0 || colPrev.ghostFed > 0) {

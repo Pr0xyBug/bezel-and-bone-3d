@@ -229,12 +229,19 @@ export class ReliquaryAudio {
   private intensity = 0;
   private dailyMode = false;
 
+  private static readonly PREFS_KEY = 'bezel_bone_3d_audio_v1';
+
   constructor(prefs?: Partial<AudioPrefs>) {
+    let saved: Partial<AudioPrefs> = {};
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ReliquaryAudio.PREFS_KEY) : null;
+      if (raw) saved = JSON.parse(raw) as Partial<AudioPrefs>;
+    } catch { /* ignore */ }
     this.prefs = {
-      master: prefs?.master ?? 0.75,
-      music: prefs?.music ?? 0.55,
-      sfx: prefs?.sfx ?? 0.85,
-      muted: prefs?.muted ?? false,
+      master: prefs?.master ?? saved.master ?? 0.75,
+      music: prefs?.music ?? saved.music ?? 0.55,
+      sfx: prefs?.sfx ?? saved.sfx ?? 0.85,
+      muted: prefs?.muted ?? saved.muted ?? false,
     };
     if (typeof window !== 'undefined') {
       const unlock = () => {
@@ -255,6 +262,11 @@ export class ReliquaryAudio {
 
   setPrefs(next: Partial<AudioPrefs>): void {
     this.prefs = { ...this.prefs, ...next };
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(ReliquaryAudio.PREFS_KEY, JSON.stringify(this.prefs));
+      }
+    } catch { /* ignore */ }
     this.applyBusVolumes();
   }
 

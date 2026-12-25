@@ -99,6 +99,44 @@ export function relicAllMawsBand2Plus(inst: RelicInstance): boolean {
   return maws.length > 0 && maws.every((m) => depthBand(m.y) >= 2);
 }
 
+export function relicSocketCells(inst: RelicInstance, expandedRules: boolean): Vec2i[] {
+  const raw = getSocketCells(inst.def, expandedRules);
+  if (raw.length === 0) return [];
+  const baseRot = rotateCells(inst.def.footprint, inst.rotation);
+  void baseRot;
+  // Rotate socket offsets using same quadrant rotation as footprint
+  const rotRaw = raw.map((c) => {
+    let x = c.x;
+    let y = c.y;
+    for (let i = 0; i < (inst.rotation & 3); i++) {
+      const nx = -y;
+      const ny = x;
+      x = nx;
+      y = ny;
+    }
+    return { x, y };
+  });
+  // Normalize with footprint min offset
+  let fpMinX = Infinity;
+  let fpMinY = Infinity;
+  for (const c of inst.def.footprint) {
+    let x = c.x;
+    let y = c.y;
+    for (let i = 0; i < (inst.rotation & 3); i++) {
+      const nx = -y;
+      const ny = x;
+      x = nx;
+      y = ny;
+    }
+    if (x < fpMinX) fpMinX = x;
+    if (y < fpMinY) fpMinY = y;
+  }
+  return rotRaw.map((c) => ({
+    x: inst.origin.x + (c.x - fpMinX),
+    y: inst.origin.y + (c.y - fpMinY),
+  }));
+}
+
 export class Shelf {
   rows: number;
   relics: RelicInstance[] = [];
@@ -199,23 +237,26 @@ export class Shelf {
     return removed ?? null;
   }
 
-  placeReagent(def: ReagentDef, cell: Vec2i): ReagentInstance | null {
-    if (cell.x < 0 || cell.x >= SIM.COLUMNS || cell.y < 0 || cell.y >= this.rows) return null;
-    if (this.reagentAt(cell.x, cell.y)) return null;
+  canPlaceReagent(cell: Vec2i, ignoreUid = -1): boolean {
+    if (cell.x < 0 || cell.x >= SIM.COLUMNS || cell.y < 0 || cell.y >= this.rows) return false;
+    const existing = this.reagentAt(cell.x, cell.y);
+    if (existing && existing.uid !== ignoreUid) return false;
     const host = this.relicAt(cell.x, cell.y);
     if (host) {
-      // Only allowed on a relic cell if that cell is a declared socket
-      const sockets = getSocketCells(host.def, this.expandedRules);
-      const localX = cell.x - host.origin.x;
-      const localY = cell.y - host.origin.y;
-      const hasSocket = sockets.some((s) => s.x === localX && s.y === localY);
-      if (!hasSocket) return null;
+      const sockets = relicSocketCells(host, this.expandedRules);
+      return sockets.some((s) => s.x === cell.x && s.y === cell.y);
     }
+    return true;
+  }
+
+  placeReagent(def: ReagentDef, cell: Vec2i, fused = false): ReagentInstance | null {
+    if (!this.canPlaceReagent(cell)) return null;
+    const host = this.relicAt(cell.x, cell.y);
     const inst: ReagentInstance = {
       uid: this.allocUid(),
       def,
       cell: { ...cell },
-      fused: false,
+      fused,
       mode: host ? 'SOCKETED' : 'BEDDED',
       hostRelicUid: host ? host.uid : null,
       bridgedRelicUids: [],
@@ -224,6 +265,24 @@ export class Shelf {
     this.tryFuseReagents();
     this.resolveReagents();
     return inst;
+  }
+
+  moveReagent(uid: number, newCell: Vec2i): boolean {
+    const inst = this.reagents.find((r) => r.uid === uid);
+    if (!inst) return false;
+    if (!this.canPlaceReagent(newCell, uid)) return false;
+    inst.cell = { ...newCell };
+    this.tryFuseReagents();
+    this.resolveReagents();
+    return true;
+  }
+
+  removeReagent(uid: number): ReagentInstance | null {
+    const idx = this.reagents.findIndex((r) => r.uid === uid);
+    if (idx < 0) return null;
+    const [removed] = this.reagents.splice(idx, 1);
+    this.resolveReagents();
+    return removed ?? null;
   }
 
   private tryFuseReagents(): void {

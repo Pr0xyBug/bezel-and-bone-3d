@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import {
   ENEMIES,
   KITS,
@@ -9,6 +9,7 @@ import {
   RULES,
   RULE_BY_ENUM,
   getRelic,
+  rotateCells,
 } from '../content';
 import {
   RARITY_NAMES,
@@ -18,13 +19,20 @@ import {
   banishCost,
   depthBand,
   rerollCost,
+  type ReagentDef,
+  type RelicDef,
   type TileType,
 } from '../content/types';
 import type { AudioPrefs } from '../audio/manager';
 import type { Encounter } from '../sim/encounter';
 import type { FallPreview } from '../sim/preview';
 import type { CollectionProgress, GameMode, RunController } from '../sim/run';
-import { relicDeepestRow, type RelicInstance } from '../sim/shelf';
+import {
+  relicDeepestRow,
+  relicSocketCells,
+  type RelicInstance,
+} from '../sim/shelf';
+import { formatRelicMechanics } from './relicSummary';
 
 export type ScreenMode = 'title' | 'battle' | 'shop' | 'collection' | 'summary';
 
@@ -39,6 +47,7 @@ export interface UiState {
   audioPrefs: AudioPrefs;
   showOptions: boolean;
   showLog: boolean;
+  showGuide: boolean;
   todayIso: string;
 }
 
@@ -49,14 +58,18 @@ export interface UiActions {
   openTitle: () => void;
   toggleOptions: () => void;
   toggleLog: () => void;
+  toggleGuide: () => void;
   updateAudio: (patch: Partial<AudioPrefs>) => void;
   resetCamera: () => void;
   selectRelic: (uid: number | null) => void;
   previewBestSwap: () => void;
   confirmPreviewSwap: () => void;
   enterShop: () => void;
-  buyRelic: (slot: number) => void;
-  buyReagent: (slot: number) => void;
+  buyRelic: (slot: number, origin?: { x: number; y: number }, rotation?: number) => boolean;
+  buyReagent: (slot: number, cell?: { x: number; y: number }) => boolean;
+  moveRelic: (uid: number, origin: { x: number; y: number }, rotation: number) => boolean;
+  moveReagent: (uid: number, cell: { x: number; y: number }) => boolean;
+  toggleOfferLock: (kind: 'relic' | 'reagent', slot: number) => void;
   buyShelfRow: () => void;
   rerollShop: () => void;
   banishRelic: (slot: number) => void;
@@ -65,6 +78,12 @@ export interface UiActions {
   proceedNextCheckpoint: () => void;
   selectPalette: (paletteId: string) => void;
 }
+
+type ShopPick =
+  | { kind: 'buyRelic'; slot: number; def: RelicDef; rot: number }
+  | { kind: 'buyReagent'; slot: number; def: ReagentDef }
+  | { kind: 'moveRelic'; uid: number; def: RelicDef; rot: number }
+  | { kind: 'moveReagent'; uid: number; def: ReagentDef };
 
 const ART = './assets/pictures';
 const TILE_ICON_NAMES = ['bone', 'salt', 'wax', 'iron', 'blood'];
@@ -78,11 +97,9 @@ function tagIcon(tag: number): string {
   return `${ART}/icons/icon_tag_${TAG_ICON_NAMES[tag] ?? 'bone'}.webp`;
 }
 
-
 function ruleIcon(ruleId: string): string | null {
   return `${ART}/icons/icon_rule_${ruleId}.webp`;
 }
-
 
 function enemyPortrait(enemyId: string): string | null {
   return `${ART}/portraits/portrait_enemy_${enemyId}.webp`;
@@ -108,16 +125,118 @@ function TileBadge({ label, tile }: { label: string; tile: TileType }) {
   );
 }
 
+function RelicBadges({ def }: { def: RelicDef }) {
+  return (
+    <div class="relic-badges">
+      {def.sign !== -1 && <TileBadge label="Sign" tile={def.sign} />}
+      {def.thirst.map((t) => <TileBadge key={t} label="Thirst" tile={t} />)}
+      {def.threshold > 0 && <span class="tile-badge">Thresh: {def.threshold}</span>}
+    </div>
+  );
+}
+
 export function App({ state, actions }: { state: UiState; actions: UiActions }) {
   const [kitId, setKitId] = useState(KITS[0]!.id);
   const [vigil, setVigil] = useState(1);
   const [expandedRules, setExpandedRules] = useState(false);
   const [colTab, setColTab] = useState<'relics' | 'enemies' | 'rules' | 'palettes'>('relics');
+  const [shopPick, setShopPick] = useState<ShopPick | null>(null);
+  const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
+  const [guideDismissed, setGuideDismissed] = useState(false);
 
   const { enc, run, preview } = state;
   const selectedRelic: RelicInstance | null =
     state.selectedRelicUid !== null ? (enc.shelf.relics.find((r) => r.uid === state.selectedRelicUid) ?? null) : null;
   const activeRuleDef = RULE_BY_ENUM.get(enc.enemy.rule);
+
+  // Clear shop selection whenever leaving the shop
+  useEffect(() => {
+    if (state.screen !== 'shop' && shopPick !== null) {
+      setShopPick(null);
+      setHoverCell(null);
+    }
+  }, [state.screen]);
+
+  // Press R in shop to rotate picked relic (BB-G01 / BB-G11)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (state.screen !== 'shop') return;
+      if (e.key.toLowerCase() === 'r' && shopPick && (shopPick.kind === 'buyRelic' || shopPick.kind === 'moveRelic')) {
+        e.preventDefault();
+        setShopPick({ ...shopPick, rot: (shopPick.rot + 1) % 4 });
+      } else if (e.key === 'Escape' && shopPick) {
+        setShopPick(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [state.screen, shopPick]);
+
+  // Compute preview cells for shop spatial placement
+  const previewCells = new Map<string, boolean>();
+  if (state.screen === 'shop' && shopPick && hoverCell) {
+    if (shopPick.kind === 'buyRelic' || shopPick.kind === 'moveRelic') {
+      const ignoreUid = shopPick.kind === 'moveRelic' ? shopPick.uid : -1;
+      const valid = run.shelf.canPlaceRelic(shopPick.def, hoverCell, shopPick.rot, ignoreUid);
+      const rotCells = rotateCells(shopPick.def.footprint, shopPick.rot);
+      for (const c of rotCells) {
+        previewCells.set(`${hoverCell.x + c.x},${hoverCell.y + c.y}`, valid);
+      }
+    } else {
+      const ignoreUid = shopPick.kind === 'moveReagent' ? shopPick.uid : -1;
+      const valid = run.shelf.canPlaceReagent(hoverCell, ignoreUid);
+      previewCells.set(`${hoverCell.x},${hoverCell.y}`, valid);
+    }
+  }
+
+  // Open socket map for shop shelf grid
+  const openSocketSet = new Set<string>();
+  if (state.screen === 'shop') {
+    for (const r of run.shelf.relics) {
+      for (const sc of relicSocketCells(r, run.shelf.expandedRules)) {
+        if (!run.shelf.reagentAt(sc.x, sc.y)) {
+          openSocketSet.add(`${sc.x},${sc.y}`);
+        }
+      }
+    }
+  }
+
+  function handleShopCellClick(x: number, y: number): void {
+    if (shopPick) {
+      if (shopPick.kind === 'buyRelic') {
+        if (actions.buyRelic(shopPick.slot, { x, y }, shopPick.rot)) {
+          setShopPick(null);
+        }
+      } else if (shopPick.kind === 'buyReagent') {
+        if (actions.buyReagent(shopPick.slot, { x, y })) {
+          setShopPick(null);
+        }
+      } else if (shopPick.kind === 'moveRelic') {
+        if (actions.moveRelic(shopPick.uid, { x, y }, shopPick.rot)) {
+          setShopPick(null);
+        }
+      } else if (shopPick.kind === 'moveReagent') {
+        if (actions.moveReagent(shopPick.uid, { x, y })) {
+          setShopPick(null);
+        }
+      }
+      return;
+    }
+    // No active pick: click an existing reagent or relic on the grid to pick it up & move/rotate/sell
+    const rg = run.shelf.reagentAt(x, y);
+    if (rg) {
+      setShopPick({ kind: 'moveReagent', uid: rg.uid, def: rg.def });
+      return;
+    }
+    const rel = run.shelf.relicAt(x, y);
+    if (rel) {
+      setShopPick({ kind: 'moveRelic', uid: rel.uid, def: rel.def, rot: rel.rotation });
+    }
+  }
+
+  const nextRowCost = run.nextShelfRowCost();
+  const curRerollCost = run.shop ? rerollCost(run.shop.rerollsDone) : 0;
+  const curBanishCost = run.shop ? banishCost(run.shop.banishesDone) : 0;
 
   return (
     <div>
@@ -131,7 +250,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
             <div class="setup-grid">
               <div class="setup-box">
-                <div class="setup-label">Starting Kit</div>
+                <div class="setup-label vellum-heading">Starting Kit</div>
                 <div class="kit-pills">
                   {KITS.map((k) => (
                     <button
@@ -148,7 +267,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               </div>
 
               <div class="setup-box">
-                <div class="setup-label">Vigil Difficulty ({vigil} / {SIM.VIGILS})</div>
+                <div class="setup-label vellum-heading">Vigil Difficulty ({vigil} / {SIM.VIGILS})</div>
                 <div class="kit-pills">
                   {[1, 2, 3, 4, 5, 6, 7].map((v) => (
                     <button
@@ -173,11 +292,22 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               </div>
             </div>
 
-            <label class="toggle-row pointer-auto">
-              <span>
-                <strong>Ruleset:</strong> {expandedRules ? 'Expanded Rules (Wax refund + extra sockets + memory/cascade)' : 'Shipped 2D Parity (Default)'}
-              </span>
+            <label
+              class="toggle-row pointer-auto"
+              title="Shipped 2D Parity matches the original 2D ruleset. Expanded Rules adds Wax 4/5-match wick refunds, 10 extra socketed relics, and cascade/memory triggers."
+            >
+              <div>
+                <div>
+                  <strong>Ruleset:</strong> {expandedRules ? 'Expanded Rules' : 'Shipped 2D Parity (Default)'}
+                </div>
+                <div class="toggle-hint">
+                  {expandedRules
+                    ? 'Wax 4/5-matches refund wicks · +10 socketed relics · Cascade & Memory triggers active'
+                    : 'Original 2D balance & golden-trace parity (toggle on for Wax refunds & extra sockets)'}
+                </div>
+              </div>
               <input
+                class="brass-check"
                 type="checkbox"
                 checked={expandedRules}
                 onChange={(e) => setExpandedRules((e.target as HTMLInputElement).checked)}
@@ -202,7 +332,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 onClick={() => actions.startRun({ mode: 'daily', kitId, vigil: 1, expandedRules })}
               >
                 <img class="btn-icon" src={`${ART}/icons/icon_mode_daily.webp`} alt="" draggable={false} />
-                Daily Reliquary ({state.todayIso})
+                <span>Daily Reliquary <span class="nowrap">({state.todayIso})</span></span>
               </button>
               <button
                 class="btn"
@@ -215,7 +345,10 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
               <button class="btn" data-testid="btn-collection" onClick={actions.openCollection}>
                 Collection Shelf ({RELICS.length})
               </button>
-              <button class="btn" onClick={actions.toggleOptions}><img class="btn-icon" src={`${ART}/icons/icon_mode_zen.webp`} alt="" draggable={false} />Options &amp; Audio</button>
+              <button class="btn" onClick={actions.toggleOptions}>
+                <img class="btn-icon" src={`${ART}/icons/icon_mode_zen.webp`} alt="" draggable={false} />
+                Options &amp; Audio
+              </button>
             </div>
           </div>
         </div>
@@ -223,72 +356,84 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
       {state.screen === 'battle' && (
         <div>
-          <div class="hud-top" data-testid="battle-hud">
-            <div class="hud-enemy">
-              <span class="cp-tag">
-                {run.mode === 'endless' ? `ENDLESS ${run.checkpointIndex + 1}` : `CP ${run.checkpointIndex + 1}/10`}
-              </span>
-              {enemyPortrait(enc.enemy.def.id) && (
-                <img class="enemy-portrait" src={enemyPortrait(enc.enemy.def.id)!} alt="" draggable={false} />
-              )}
-              <span class="enemy-name">{enc.enemy.def.name}</span>
-              <div class="hp-bar-wrap">
-                <div
-                  class="hp-bar-fill"
-                  style={{ width: `${Math.max(0, Math.min(100, (enc.enemy.hp / Math.max(1, enc.enemy.maxHp)) * 100))}%` }}
-                />
-                <div class="hp-bar-text">{enc.enemy.hp} / {enc.enemy.maxHp}</div>
+          {/* BB-A04 / BB-G05: Top HUD stack keeps .preview-banner cleanly in flow below .hud-top */}
+          <div class="hud-top-stack">
+            <div class="hud-top" data-testid="battle-hud">
+              <div class="hud-enemy">
+                <span class="cp-tag">
+                  {run.mode === 'endless'
+                    ? `ENDLESS ${run.checkpointIndex + 1}`
+                    : `CP ${Math.min(SIM.CHECKPOINTS, run.checkpointIndex + 1)}/10`}
+                </span>
+                {enemyPortrait(enc.enemy.def.id) && (
+                  <img class="enemy-portrait" src={enemyPortrait(enc.enemy.def.id)!} alt="" draggable={false} />
+                )}
+                <span class="enemy-name">{enc.enemy.def.name}</span>
+                <div class="hp-bar-wrap">
+                  <div
+                    class="hp-bar-fill"
+                    style={{ width: `${Math.max(0, Math.min(100, (enc.enemy.hp / Math.max(1, enc.enemy.maxHp)) * 100))}%` }}
+                  />
+                  <div class="hp-bar-text">{enc.enemy.hp} / {enc.enemy.maxHp}</div>
+                </div>
+              </div>
+
+              <div class="hud-stats">
+                {enc.ghost && (
+                  <span class="stat-chip ghost" title="Overflow shards in Ghost columns charge the Shade. Cap: -1 wick/turn, max -2/fight.">
+                    GHOST: {enc.ghost.name}
+                  </span>
+                )}
+                {activeRuleDef && (
+                  <span class="stat-chip rule" title={activeRuleDef.text}>
+                    {ruleIcon(activeRuleDef.id) && <img class="chip-icon" src={ruleIcon(activeRuleDef.id)!} alt="" draggable={false} />}
+                    {activeRuleDef.name}
+                  </span>
+                )}
+                <span class={`stat-chip ${enc.wicks <= 3 ? 'warn' : ''}`} data-testid="wick-counter">
+                  <span class="candle-meter" aria-hidden="true">
+                    <span class="candle-meter-fill" style={{ height: `${Math.max(6, Math.min(100, (enc.wicks / Math.max(1, enc.wicksMax)) * 100))}%` }} />
+                  </span>
+                  Wicks {enc.wicks}/{enc.wicksMax}
+                </span>
+                <span class="stat-chip">Fervour ×{enc.fervour.toFixed(2)}</span>
+                <button class="btn btn-sm" onClick={actions.toggleGuide} title="How to Play / Circuit Guide">?</button>
+                <button class="btn btn-sm" onClick={actions.resetCamera} title="Reset 3D Camera">Cam</button>
+                <button class="btn btn-sm" onClick={actions.openTitle}>Title</button>
               </div>
             </div>
 
-            <div class="hud-stats">
-              {enc.ghost && <span class="stat-chip ghost">GHOST: {enc.ghost.name}</span>}
-              {activeRuleDef && (
-                <span class="stat-chip rule" title={activeRuleDef.text}>
-                  {ruleIcon(activeRuleDef.id) && <img class="chip-icon" src={ruleIcon(activeRuleDef.id)!} alt="" draggable={false} />}
-                  {activeRuleDef.name}
+            {preview && preview.legal && (
+              <div class="preview-banner" data-testid="fall-preview">
+                <span><strong>FALL PREVIEW</strong></span>
+                <span class="preview-dmg">+{preview.projectedDamage} DMG</span>
+                <span class="preview-drinks">
+                  {preview.mawDrinks.length > 0
+                    ? `Drinks: ${preview.mawDrinks.map((d) => `${d.relicName}${d.willDischarge ? ' ⚡' : ''}`).join(', ')}`
+                    : 'Overflow only'}
                 </span>
-              )}
-              <span class={`stat-chip ${enc.wicks <= 3 ? 'warn' : ''}`} data-testid="wick-counter">
-                <span class="candle-meter" aria-hidden="true">
-                  <span class="candle-meter-fill" style={{ height: `${Math.max(6, Math.min(100, (enc.wicks / Math.max(1, enc.wicksMax)) * 100))}%` }} />
-                </span>
-                Wicks {enc.wicks}/{enc.wicksMax}
-              </span>
-              <span class="stat-chip">Fervour ×{enc.fervour.toFixed(2)}</span>
-              <button class="btn btn-sm" onClick={actions.resetCamera} title="Reset 3D Camera">Cam</button>
-              <button class="btn btn-sm" onClick={actions.openTitle}>Title</button>
-            </div>
-          </div>
+                {preview.warnings.length > 0 && (
+                  <span class="preview-warn">{preview.warnings.join(' · ')}</span>
+                )}
+                <button class="btn btn-primary btn-sm nowrap" onClick={actions.confirmPreviewSwap}>
+                  Commit Swap
+                </button>
+              </div>
+            )}
 
-          {preview && preview.legal && (
-            <div class="preview-banner" data-testid="fall-preview">
-              <span><strong>FALL PREVIEW</strong></span>
-              <span class="preview-dmg">+{preview.projectedDamage} DMG</span>
-              <span>
-                {preview.mawDrinks.length > 0
-                  ? `Drinks: ${preview.mawDrinks.map((d) => `${d.relicName}${d.willDischarge ? ' ⚡' : ''}`).join(', ')}`
-                  : 'Overflow only'}
-              </span>
-              {preview.warnings.length > 0 && (
-                <span class="preview-warn">{preview.warnings.join(' · ')}</span>
-              )}
-              <button class="btn btn-primary btn-sm" onClick={actions.confirmPreviewSwap}>
-                Commit Swap
-              </button>
-            </div>
-          )}
+            {void guideDismissed}
+          </div>
 
           {selectedRelic && (
             <div class="inspector-card" data-testid="relic-inspector">
               <div class="inspector-head">
                 <div>
                   <div class="inspector-title">{selectedRelic.def.name}</div>
-                  <div style={{ fontSize: '10px', color: 'var(--brass)', letterSpacing: '0.1em' }}>
-                    {RARITY_NAMES[selectedRelic.def.rarity]} · {selectedRelic.def.footprintId} · Band ×{depthBand(relicDeepestRow(selectedRelic))}
+                  <div class="inspector-sub">
+                    {RARITY_NAMES[selectedRelic.def.rarity]} · {selectedRelic.def.footprintId} · <span class="nowrap">Band ×{depthBand(relicDeepestRow(selectedRelic))}</span>
                   </div>
                 </div>
-                <button class="btn btn-sm" onClick={() => actions.selectRelic(null)}>✕</button>
+                <button class="btn btn-sm btn-close-sq" onClick={() => actions.selectRelic(null)} aria-label="Close Inspector">✕</button>
               </div>
               <div class="inspector-meta">
                 {selectedRelic.def.sign !== -1 && <TileBadge label="Sign" tile={selectedRelic.def.sign} />}
@@ -308,13 +453,14 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   </div>
                 </div>
               )}
+              <div class="mech-rule">{formatRelicMechanics(selectedRelic.def)}</div>
               <p class="inspector-text">{selectedRelic.def.text}</p>
             </div>
           )}
 
           {state.showLog && (
             <div class="log-drawer">
-              <div style={{ fontWeight: 700, marginBottom: '4px', color: 'var(--brass)' }}>Why Log (Turn {enc.turn})</div>
+              <div style={{ fontWeight: 700, marginBottom: '4px', color: 'var(--gold)' }}>Why Log (Turn {enc.turn})</div>
               {enc.log.slice(-18).reverse().map((entry, idx) => (
                 <div key={idx} class={`log-line ${entry.kind}`}>
                   [T{entry.turn}] {entry.text}
@@ -339,61 +485,230 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
       )}
 
       {state.screen === 'shop' && run.shop && (
-        <div class="modal-backdrop" data-testid="shop-screen">
-          <div class="modal-card">
+        <div
+          class="modal-backdrop"
+          data-testid="shop-screen"
+          onContextMenu={(e) => {
+            if (shopPick && (shopPick.kind === 'buyRelic' || shopPick.kind === 'moveRelic')) {
+              e.preventDefault();
+              setShopPick({ ...shopPick, rot: (shopPick.rot + 1) % 4 });
+            }
+          }}
+        >
+          <div class="modal-card modal-shop">
             <div class="modal-head">
-              <div>
-                <div style={{ fontSize: '18px', fontWeight: 700, color: '#f7e6c4' }}>THE TITHE SHOP</div>
-                <div style={{ fontSize: '12px', color: 'var(--muted)', fontFamily: 'system-ui, sans-serif' }}>
-                  Checkpoint {run.checkpointIndex + 1} Cleared · Shelf {run.shelf.rows}/6 Rows · Right-click/R to rotate
+              <div class="modal-title-block">
+                <div class="modal-title">THE TITHE SHOP</div>
+                <div class="modal-subtitle">
+                  Checkpoint {run.checkpointIndex + 1} Cleared · Shelf {run.shelf.rows}/6 Rows · Click any relic or offer to place on the shelf grid
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span class="stat-chip" style={{ color: '#ffd978', fontWeight: 700 }}><img class="chip-icon" src={`${ART}/icons/icon_tithe.webp`} alt="" draggable={false} />Tithe: {run.tithe}</span>
-                <button class="btn btn-sm" onClick={actions.rerollShop}>
-                  Reroll ({rerollCost(run.shop.rerollsDone)}T)
+              <div class="modal-actions-row">
+                <span class="stat-chip tithe-pill">
+                  <img class="chip-icon" src={`${ART}/icons/icon_tithe.webp`} alt="" draggable={false} />
+                  Tithe: {run.tithe}
+                </span>
+                <button
+                  class="btn btn-sm nowrap"
+                  disabled={run.tithe < curRerollCost}
+                  onClick={actions.rerollShop}
+                >
+                  Reroll ({curRerollCost}T)
                 </button>
-                {run.nextShelfRowCost() !== null && (
-                  <button class="btn btn-sm" onClick={actions.buyShelfRow}>
-                    +1 Shelf Row ({run.nextShelfRowCost()}T)
+                {nextRowCost !== null && (
+                  <button
+                    class="btn btn-sm nowrap"
+                    disabled={run.tithe < nextRowCost}
+                    onClick={actions.buyShelfRow}
+                  >
+                    +1 Shelf Row ({nextRowCost}T)
                   </button>
                 )}
-                <button class="btn btn-primary" data-testid="btn-next-cp" onClick={actions.proceedNextCheckpoint}>
+                <button class="btn btn-primary nowrap shop-next-desktop" data-testid="btn-next-cp" onClick={actions.proceedNextCheckpoint}>
                   Next Checkpoint →
                 </button>
               </div>
             </div>
 
             <div class="modal-body">
-              <div class="setup-label">Relic Offers</div>
+              {/* BB-G01: Interactive 7xN Spatial Shelf Grid inside the Tithe Shop */}
+              <div class="shop-shelf-panel" data-testid="shop-shelf-grid">
+                <div class="shop-shelf-head">
+                  <div class="setup-label obsidian-heading" style={{ marginBottom: 0 }}>
+                    Reliquary Shelf ({run.shelf.rows}×7) — Depth Bands &amp; Sockets
+                  </div>
+                  <div class="shop-shelf-controls">
+                    {shopPick ? (
+                      <>
+                        <span class="pick-banner">
+                          {shopPick.kind === 'buyRelic' && `Placing ${shopPick.def.name} (rot ${shopPick.rot * 90}°)`}
+                          {shopPick.kind === 'buyReagent' && `Socketing/Placing ${shopPick.def.name}`}
+                          {shopPick.kind === 'moveRelic' && `Moving ${shopPick.def.name} (rot ${shopPick.rot * 90}°)`}
+                          {shopPick.kind === 'moveReagent' && `Moving ${shopPick.def.name}`}
+                        </span>
+                        {(shopPick.kind === 'buyRelic' || shopPick.kind === 'moveRelic') && (
+                          <button
+                            class="btn btn-sm"
+                            onClick={() => setShopPick({ ...shopPick, rot: (shopPick.rot + 1) % 4 })}
+                          >
+                            ↻ Rotate (R)
+                          </button>
+                        )}
+                        {shopPick.kind === 'moveRelic' && (
+                          <button
+                            class="btn btn-sm"
+                            disabled={run.shelf.relics.length <= 1}
+                            onClick={() => {
+                              actions.sellRelic(shopPick.uid);
+                              setShopPick(null);
+                            }}
+                          >
+                            Sell (+{SIM.SELL_BACK_TITHE}T)
+                          </button>
+                        )}
+                        <button class="btn btn-sm" onClick={() => setShopPick(null)}>Cancel</button>
+                      </>
+                    ) : (
+                      <span class="shelf-hint">Tap a relic/reagent on the grid to move, rotate, or sell · Tap an offer below to place</span>
+                    )}
+                  </div>
+                </div>
+
+                <div class="shelf-grid-wrap" onMouseLeave={() => setHoverCell(null)}>
+                  <div class="shelf-col-headers">
+                    <span class="band-col-spacer">Band</span>
+                    {['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((lbl) => (
+                      <span key={lbl} class="shelf-col-hdr">{lbl}</span>
+                    ))}
+                  </div>
+                  {Array.from({ length: run.shelf.rows }, (_, y) => {
+                    const band = depthBand(y);
+                    return (
+                      <div key={y} class="shelf-grid-row">
+                        <span class={`band-badge band-${band}`}>S{y + 1} ×{band}</span>
+                        {Array.from({ length: SIM.COLUMNS }, (_, x) => {
+                          const rel = run.shelf.relicAt(x, y);
+                          const rg = run.shelf.reagentAt(x, y);
+                          const key = `${x},${y}`;
+                          const isOpenSocket = openSocketSet.has(key);
+                          const prevState = previewCells.get(key);
+                          const isPicked =
+                            (shopPick?.kind === 'moveRelic' && rel?.uid === shopPick.uid) ||
+                            (shopPick?.kind === 'moveReagent' && rg?.uid === shopPick.uid);
+                          const isReagentTarget =
+                            (shopPick?.kind === 'buyReagent' || shopPick?.kind === 'moveReagent') &&
+                            run.shelf.canPlaceReagent({ x, y }, shopPick.kind === 'moveReagent' ? shopPick.uid : -1);
+
+                          const cls = [
+                            'shelf-cell',
+                            rel ? 'has-relic' : 'empty',
+                            isPicked ? 'is-picked' : '',
+                            prevState === true ? 'preview-ok' : prevState === false ? 'preview-bad' : '',
+                            isReagentTarget && isOpenSocket ? 'socket-target' : isReagentTarget ? 'reagent-target' : '',
+                          ].filter(Boolean).join(' ');
+
+                          const signColor = rel && rel.def.sign >= 0 ? TILE_COLORS[rel.def.sign as TileType] : undefined;
+                          const thirstColor = rel && rel.def.thirst[0] !== undefined ? TILE_COLORS[rel.def.thirst[0]] : undefined;
+                          const isOrigin = rel && rel.origin.x === x && rel.origin.y === y;
+
+                          return (
+                            <button
+                              key={x}
+                              type="button"
+                              class={cls}
+                              data-cell={key}
+                              onMouseEnter={() => setHoverCell({ x, y })}
+                              onClick={() => handleShopCellClick(x, y)}
+                              title={
+                                rel
+                                  ? `${rel.def.name} (${rel.def.footprintId}, Band ×${band})${isOpenSocket ? ' — Open Socket ◎' : ''}`
+                                  : rg
+                                    ? `${rg.fused ? 'TRUE ' : ''}${rg.def.name} (${rg.mode})`
+                                    : `Col ${['A', 'B', 'C', 'D', 'E', 'F', 'G'][x]} Row S${y + 1} (×${band})`
+                              }
+                            >
+                              {rel && (
+                                <div class="cell-relic">
+                                  <div class="cell-pips">
+                                    {signColor && <span class="pip-dot" style={{ background: signColor }} title="Sign" />}
+                                    {thirstColor && <span class="pip-dot pip-thirst" style={{ background: thirstColor }} title="Thirst" />}
+                                  </div>
+                                  {isOrigin && <span class="cell-name">{rel.def.name.replace(/^The\s+/, '').slice(0, 9)}</span>}
+                                  {isOpenSocket && <span class="socket-glyph" title="Open Reagent Socket">◎</span>}
+                                </div>
+                              )}
+                              {rg && (
+                                <span
+                                  class={`cell-reagent ${rg.mode.toLowerCase()}`}
+                                  style={{ borderColor: TILE_COLORS[rg.def.tile] }}
+                                >
+                                  {rg.fused ? '★' : ''}{rg.def.name.slice(0, 3)}
+                                  <small>{rg.mode === 'SOCKETED' ? 'S' : rg.mode === 'BRIDGING' ? 'B' : '·'}</small>
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div class="setup-label obsidian-heading">Relic Offers</div>
               <div class="offer-grid">
                 {run.shop.relicOffers.map((offer, i) => {
                   const def = getRelic(offer.id);
                   if (!def) return null;
+                  const canAfford = run.tithe >= offer.cost;
+                  const hasRoom = run.hasSpaceForRelic(def);
+                  const isPlacingThis = shopPick?.kind === 'buyRelic' && shopPick.slot === i;
                   return (
-                    <div key={offer.id + i} class={`offer-card ${offer.sold ? 'sold' : ''}`}>
-                      <div class="offer-name">{def.name}</div>
+                    <div key={offer.id + i} class={`offer-card ${offer.sold ? 'sold' : ''} ${isPlacingThis ? 'picking' : ''}`}>
+                      <div class="offer-top-row">
+                        <div class="offer-name">{def.name}</div>
+                        {!offer.sold && (
+                          <button
+                            class={`btn-lock ${offer.locked ? 'locked' : ''}`}
+                            onClick={() => actions.toggleOfferLock('relic', i)}
+                            title={offer.locked ? 'Unlock offer' : 'Lock offer across rerolls'}
+                          >
+                            {offer.locked ? '🔒' : '🔓'}
+                          </button>
+                        )}
+                      </div>
                       <div class="vellum-meta">
                         {RARITY_NAMES[def.rarity]} · {def.footprintId} · {offer.cost}T
                       </div>
+                      <RelicBadges def={def} />
                       <TagRow tags={def.tags} />
+                      <div class="offer-mech">{formatRelicMechanics(def)}</div>
                       <div class="offer-desc">{def.text}</div>
-                      <div style={{ display: 'flex', gap: '4px' }}>
+                      <div class="offer-foot">
                         <button
-                          class="btn btn-primary btn-sm"
-                          style={{ flex: 1 }}
-                          disabled={offer.sold || run.tithe < offer.cost}
-                          onClick={() => actions.buyRelic(i)}
+                          class="btn btn-primary btn-sm nowrap"
+                          disabled={offer.sold || !canAfford || !hasRoom}
+                          onClick={() => {
+                            if (isPlacingThis) setShopPick(null);
+                            else setShopPick({ kind: 'buyRelic', slot: i, def, rot: 0 });
+                          }}
                         >
-                          {offer.sold ? 'Sold' : `Buy (${offer.cost}T)`}
+                          {offer.sold
+                            ? 'Sold'
+                            : isPlacingThis
+                              ? 'Pick Cell ↑'
+                              : !hasRoom
+                                ? 'Shelf Full'
+                                : `Buy (${offer.cost}T)`}
                         </button>
                         {!offer.sold && (
                           <button
-                            class="btn btn-sm"
+                            class="btn btn-sm nowrap"
+                            disabled={run.tithe < curBanishCost}
                             onClick={() => actions.banishRelic(i)}
-                            title={`Banish (${banishCost(run.shop!.banishesDone)}T)`}
+                            title={`Remove from pool for ${curBanishCost}T`}
                           >
-                            ✕
+                            Banish ({curBanishCost}T)
                           </button>
                         )}
                       </div>
@@ -402,46 +717,66 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 })}
               </div>
 
-              <div class="setup-label">Reagents (3T)</div>
+              <div class="setup-label obsidian-heading">Reagent Offers</div>
               <div class="offer-grid">
                 {run.shop.reagentOffers.map((offer, i) => {
                   const def = REAGENTS.find((r) => r.id === offer.id);
                   if (!def) return null;
+                  const canAfford = run.tithe >= offer.cost;
+                  const hasRoom = run.hasSpaceForReagent();
+                  const isPlacingThis = shopPick?.kind === 'buyReagent' && shopPick.slot === i;
                   return (
-                    <div key={offer.id + i} class={`offer-card ${offer.sold ? 'sold' : ''}`}>
-                      <div class="offer-name">
-                        <img class="chip-icon" src={`${ART}/icons/icon_reagent_${String(def.id).toLowerCase()}.webp`} alt="" draggable={false} />
-                        {def.name}
+                    <div key={offer.id + i} class={`offer-card ${offer.sold ? 'sold' : ''} ${isPlacingThis ? 'picking' : ''}`}>
+                      <div class="offer-top-row">
+                        <div class="offer-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <img class="tile-icon" src={`${ART}/icons/icon_reagent_${def.slug}.webp`} alt="" draggable={false} />
+                          {def.name}
+                        </div>
+                        {!offer.sold && (
+                          <button
+                            class={`btn-lock ${offer.locked ? 'locked' : ''}`}
+                            onClick={() => actions.toggleOfferLock('reagent', i)}
+                            title={offer.locked ? 'Unlock offer' : 'Lock offer across rerolls'}
+                          >
+                            {offer.locked ? '🔒' : '🔓'}
+                          </button>
+                        )}
                       </div>
-                      <div class="offer-desc">{def.textBedded}</div>
-                      <button
-                        class="btn btn-sm"
-                        disabled={offer.sold || run.tithe < offer.cost}
-                        onClick={() => actions.buyReagent(i)}
-                      >
-                        {offer.sold ? 'Placed' : `Buy (${offer.cost}T)`}
-                      </button>
+                      <div class="vellum-meta">{TILE_NAMES[def.tile]} Reagent · {offer.cost}T</div>
+                      <div class="reagent-contexts">
+                        <div><strong>Socketed:</strong> {def.textSocketed}</div>
+                        <div><strong>Bridging:</strong> {def.textBridging}</div>
+                        <div><strong>Bedded:</strong> {def.textBedded}</div>
+                      </div>
+                      <div class="offer-foot">
+                        <button
+                          class="btn btn-primary btn-sm nowrap"
+                          disabled={offer.sold || !canAfford || !hasRoom}
+                          onClick={() => {
+                            if (isPlacingThis) setShopPick(null);
+                            else setShopPick({ kind: 'buyReagent', slot: i, def });
+                          }}
+                        >
+                          {offer.sold
+                            ? 'Sold'
+                            : isPlacingThis
+                              ? 'Pick Cell ↑'
+                              : !hasRoom
+                                ? 'Shelf Full'
+                                : `Buy (${offer.cost}T)`}
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
               </div>
+            </div>
 
-              <div class="setup-label">Your Shelf ({run.shelf.relics.length} Relics)</div>
-              <div class="shelf-list">
-                {run.shelf.relics.map((inst) => (
-                  <div key={inst.uid} class="stat-chip">
-                    <span>{inst.def.name} ({inst.def.footprintId})</span>
-                    <button class="btn btn-sm" onClick={() => actions.rotateRelic(inst.uid)}>↻</button>
-                    <button
-                      class="btn btn-sm"
-                      disabled={run.shelf.relics.length <= 1}
-                      onClick={() => actions.sellRelic(inst.uid)}
-                    >
-                      Sell +2T
-                    </button>
-                  </div>
-                ))}
-              </div>
+            {/* BB-G02 / BB-A01: Sticky footer guarantees Next Checkpoint is always visible & tappable on Mobile Portrait */}
+            <div class="modal-footer-sticky">
+              <button class="btn btn-primary btn-block" data-testid="btn-next-cp-mobile" onClick={actions.proceedNextCheckpoint}>
+                Next Checkpoint →
+              </button>
             </div>
           </div>
         </div>
@@ -450,14 +785,25 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
       {state.screen === 'collection' && (
         <div class="modal-backdrop" data-testid="collection-screen">
           <div class="modal-card">
-            <div class="modal-head">
-              <div style={{ fontSize: '18px', fontWeight: 700, color: '#f7e6c4' }}><img class="btn-icon" src={`${ART}/icons/icon_wake_seal.webp`} alt="" draggable={false} />THE COLLECTION SHELF</div>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button class={`pill ${colTab === 'relics' ? 'active' : ''}`} onClick={() => setColTab('relics')}>Relics ({RELICS.length})</button>
-                <button class={`pill ${colTab === 'enemies' ? 'active' : ''}`} onClick={() => setColTab('enemies')}>Enemies ({ENEMIES.length})</button>
-                <button class={`pill ${colTab === 'rules' ? 'active' : ''}`} onClick={() => setColTab('rules')}>Rules ({RULES.length})</button>
-                <button class={`pill ${colTab === 'palettes' ? 'active' : ''}`} onClick={() => setColTab('palettes')}>Finishes ({PALETTES.length})</button>
-                <button class="btn btn-sm" onClick={actions.openTitle}>Close</button>
+            {/* BB-A02: Two-row responsive header so tabs & Close never clip off-screen on 390px Portrait */}
+            <div class="modal-head collection-head">
+              <div class="collection-top-bar">
+                <div class="modal-title">COLLECTION SHELF</div>
+                <button class="btn btn-sm nowrap" data-testid="btn-close-collection" onClick={actions.openTitle}>Close</button>
+              </div>
+              <div class="collection-tabs">
+                <button class={`pill ${colTab === 'relics' ? 'active' : ''}`} onClick={() => setColTab('relics')}>
+                  Relics ({state.collection.discoveredRelics.length}/{RELICS.length})
+                </button>
+                <button class={`pill ${colTab === 'enemies' ? 'active' : ''}`} onClick={() => setColTab('enemies')}>
+                  Enemies ({state.collection.defeatedEnemies.length}/{ENEMIES.length})
+                </button>
+                <button class={`pill ${colTab === 'rules' ? 'active' : ''}`} onClick={() => setColTab('rules')}>
+                  Rules ({RULES.length})
+                </button>
+                <button class={`pill ${colTab === 'palettes' ? 'active' : ''}`} onClick={() => setColTab('palettes')}>
+                  Finishes ({PALETTES.length})
+                </button>
               </div>
             </div>
             <div class="modal-body">
@@ -466,8 +812,10 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                   {RELICS.map((r) => (
                     <div key={r.id} class="offer-card">
                       <div class="offer-name">{r.name}</div>
+                      <div class="vellum-meta">{RARITY_NAMES[r.rarity]} · {r.footprintId} · {r.cost}T</div>
+                      <RelicBadges def={r} />
                       <TagRow tags={r.tags} />
-                      <div class="vellum-meta">{RARITY_NAMES[r.rarity]} · {r.footprintId} · Thresh {r.threshold}</div>
+                      <div class="offer-mech">{formatRelicMechanics(r)}</div>
                       <div class="offer-desc">{r.text}</div>
                     </div>
                   ))}
@@ -477,23 +825,25 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <div class="offer-grid">
                   {ENEMIES.map((e) => (
                     <div key={e.id} class="offer-card">
-                      {enemyPortrait(e.id) && <img class="collection-portrait" src={enemyPortrait(e.id)!} alt={e.name} loading="lazy" draggable={false} />}
-                      <div class="offer-name">CP{e.checkpoint + 1}: {e.name}</div>
-                      <div class="vellum-meta">HP {e.hp} · {e.wicks} Wicks · {e.ghostSlot ? 'GHOST' : 'Standard'}</div>
-                      <div class="offer-desc">{e.text}</div>
+                      {enemyPortrait(e.id) && (
+                        <img class="collection-portrait" src={enemyPortrait(e.id)!} alt={e.name} draggable={false} />
+                      )}
+                      <div class="offer-name">{e.name}</div>
+                      <div class="vellum-meta">CP {e.checkpoint + 1} · {e.hp} HP · {e.wicks} Wicks</div>
+                      <div class="offer-desc">{e.ghostSlot ? 'Ghost Fight · Shade steals overflow in its columns.' : (RULE_BY_ENUM.get(e.rule)?.text ?? 'Reliquary Guardian encounter.')}</div>
                     </div>
                   ))}
                 </div>
               )}
               {colTab === 'rules' && (
                 <div class="offer-grid">
-                  {RULES.map((r) => (
-                    <div key={r.id} class="offer-card">
-                      <div class="offer-name">
-                        {ruleIcon(r.id) && <img class="chip-icon" src={ruleIcon(r.id)!} alt="" draggable={false} />}
-                        {r.name}
+                  {RULES.map((ru) => (
+                    <div key={ru.id} class="offer-card">
+                      <div class="offer-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {ruleIcon(ru.id) && <img class="rule-card-icon" src={ruleIcon(ru.id)!} alt="" draggable={false} />}
+                        {ru.name}
                       </div>
-                      <div class="offer-desc">{r.text}</div>
+                      <div class="offer-desc">{ru.text}</div>
                     </div>
                   ))}
                 </div>
@@ -504,8 +854,8 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                     <div key={p.id} class="offer-card">
                       <div class="offer-name">{p.name}</div>
                       <div style={{ display: 'flex', gap: '5px', margin: '4px 0' }}>
-                        {[0, 1, 2, 3, 4].map((t) => (
-                          <span key={t} class="tile-dot" style={{ background: p.tiles[t as TileType], width: '14px', height: '14px' }} />
+                        {Object.values(p.tiles).map((hex, idx) => (
+                          <span key={idx} style={{ width: '20px', height: '20px', borderRadius: '4px', background: hex, border: '1px solid #332618' }} />
                         ))}
                       </div>
                       <button
@@ -525,19 +875,48 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
 
       {state.screen === 'summary' && (
         <div class="modal-backdrop" data-testid="summary-screen">
-          <div class="modal-card" style={{ maxWidth: '460px', textAlign: 'center' }}>
-            <h2 style={{ margin: '0 0 6px', color: enc.won ? '#ffd978' : '#ff8e84' }}>
-              {run.runWon ? 'THE RELIQUARY ENDURES' : enc.won ? `${enc.enemy.def.name} FELLED` : 'THE CANDLE IS OUT'}
+          {/* BB-A15: Ornate Victory & Defeat framing with emblem + aligned stat chips */}
+          <div class="modal-card summary-card">
+            <div class="summary-emblem">
+              {enc.won && enemyPortrait(enc.enemy.def.id) ? (
+                <img class="summary-portrait" src={enemyPortrait(enc.enemy.def.id)!} alt={enc.enemy.def.name} draggable={false} />
+              ) : (
+                <div class="summary-snuffed" aria-hidden="true">🕯</div>
+              )}
+              <div class={`summary-seal ${enc.won ? 'victory' : 'defeat'}`}>
+                {enc.won ? 'CHECKPOINT CLEARED' : 'WICK EXTINGUISHED'}
+              </div>
+            </div>
+            <h2 class="summary-heading">
+              {enc.won ? `${enc.enemy.def.name} Felled` : 'The Candle Is Out'}
             </h2>
-            <p style={{ fontSize: '13px', color: 'var(--muted)', fontFamily: 'system-ui, sans-serif', margin: '0 0 14px' }}>
+            <p class="summary-prose">
               {enc.won
-                ? `Cleared Checkpoint ${run.checkpointIndex + 1} with ${enc.wicks} wick(s) remaining and ${enc.damageTotal} total Tally dealt.`
-                : `Reached Checkpoint ${run.checkpointIndex + 1} (${enc.enemy.def.name}) — ${enc.enemy.hp} HP remaining.`}
+                ? `The reliquary circuit held through ${enc.turn} turns against ${enc.enemy.def.name}.`
+                : `The flame guttered on Checkpoint ${run.checkpointIndex + 1} with ${enc.enemy.hp} HP remaining.`}
             </p>
-            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+            <div class="summary-stats">
+              <div class="summary-stat">
+                <span>Checkpoint</span>
+                <strong>{run.checkpointIndex + 1}{run.mode !== 'endless' ? '/10' : ''}</strong>
+              </div>
+              <div class="summary-stat">
+                <span>Wicks Left</span>
+                <strong>{enc.wicks}/{enc.wicksMax}</strong>
+              </div>
+              <div class="summary-stat">
+                <span>Total Tally</span>
+                <strong>{enc.damageTotal}</strong>
+              </div>
+              <div class="summary-stat">
+                <span>Tithe</span>
+                <strong>{run.tithe}T</strong>
+              </div>
+            </div>
+            <div class="summary-actions">
               {enc.won && !run.runOver && (
                 <button class="btn btn-primary" data-testid="btn-enter-shop" onClick={actions.enterShop}>
-                  Enter Tithe Shop
+                  Enter Tithe Shop →
                 </button>
               )}
               <button class="btn" onClick={actions.openTitle}>Return to Title</button>
@@ -546,38 +925,71 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
         </div>
       )}
 
-      {state.showOptions && (
-        <div class="modal-backdrop" data-testid="options-modal">
-          <div class="modal-card" style={{ maxWidth: '380px' }}>
+      {state.showGuide && (
+        <div class="modal-backdrop" onClick={actions.toggleGuide}>
+          <div class="modal-card guide-card" onClick={(e) => e.stopPropagation()}>
             <div class="modal-head">
-              <strong>Options &amp; Audio</strong>
+              <strong class="modal-title">How to Play — The Reliquary Circuit</strong>
+              <button class="btn btn-sm" onClick={actions.toggleGuide}>Close</button>
+            </div>
+            <div class="modal-body guide-body">
+              <div class="guide-step">
+                <strong>1. Match &amp; Fall</strong>
+                <p>Swap two adjacent tiles on the stained-glass board. Cleared shards fall straight down through the Brass Lip into that column&apos;s Shelf.</p>
+              </div>
+              <div class="guide-step">
+                <strong>2. Sign → Thirst Circuit</strong>
+                <p>Each relic&apos;s <em>Sign</em> weights more of that tile into its column. When a shard matching a relic&apos;s <em>Thirst</em> hits its top maw, it charges. Full charge discharges <em>Tally</em> damage!</p>
+              </div>
+              <div class="guide-step">
+                <strong>3. Depth Bands, Silt &amp; Ward</strong>
+                <p>Deeper rows multiply charge (S1–S2 <strong>×1</strong>, S3–S4 <strong>×2</strong>, S5–S6 <strong>×3</strong>). Unclaimed shards build Sediment → Silt (which drowns relics); <strong>Salt</strong> scours Silt. <strong>Iron</strong> Tally pierces Ward shutters.</p>
+              </div>
+              <div class="guide-step">
+                <strong>4. Reagents (Socketed / Bridging / Bedded)</strong>
+                <p>Place Reagents in the Tithe Shop: inside a relic&apos;s open <strong>◎ Socket</strong>, <strong>Bridging</strong> 2+ adjacent relics, or <strong>Bedded</strong> loose to boost column spawns. Adjacent identical Reagents fuse into <strong>TRUE</strong> (150%)!</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {state.showOptions && (
+        <div class="modal-backdrop" onClick={actions.toggleOptions}>
+          <div class="modal-card options-card" onClick={(e) => e.stopPropagation()}>
+            <div class="modal-head">
+              <strong class="modal-title">Options &amp; Audio</strong>
               <button class="btn btn-sm" onClick={actions.toggleOptions}>Close</button>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontFamily: 'system-ui, sans-serif', fontSize: '13px' }}>
-              <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Master Volume</span>
+            <div class="options-body">
+              <label class="option-row">
+                <span>Master Volume ({Math.round(state.audioPrefs.master * 100)}%)</span>
                 <input
+                  class="brass-range"
                   type="range" min="0" max="1" step="0.05" value={state.audioPrefs.master}
                   onInput={(e) => actions.updateAudio({ master: Number((e.target as HTMLInputElement).value) })}
                 />
               </label>
-              <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Music Volume</span>
+              <label class="option-row">
+                <span>Music Volume ({Math.round(state.audioPrefs.music * 100)}%)</span>
                 <input
+                  class="brass-range"
                   type="range" min="0" max="1" step="0.05" value={state.audioPrefs.music}
                   onInput={(e) => actions.updateAudio({ music: Number((e.target as HTMLInputElement).value) })}
                 />
               </label>
-              <label style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>SFX Volume</span>
+              <label class="option-row">
+                <span>SFX Volume ({Math.round(state.audioPrefs.sfx * 100)}%)</span>
                 <input
+                  class="brass-range"
                   type="range" min="0" max="1" step="0.05" value={state.audioPrefs.sfx}
                   onInput={(e) => actions.updateAudio({ sfx: Number((e.target as HTMLInputElement).value) })}
                 />
               </label>
-              <label style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <label class="option-row">
                 <span>Mute Audio</span>
                 <input
+                  class="brass-check"
                   type="checkbox" checked={state.audioPrefs.muted}
                   onChange={(e) => actions.updateAudio({ muted: (e.target as HTMLInputElement).checked })}
                 />

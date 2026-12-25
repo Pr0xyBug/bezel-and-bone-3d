@@ -170,39 +170,95 @@ export class RunController {
     };
   }
 
-  buyRelicOffer(slotIndex: number): boolean {
+  hasSpaceForRelic(def: RelicDef): boolean {
+    for (let rot = 0; rot < 4; rot++) {
+      for (let y = 0; y < this.shelf.rows; y++) {
+        for (let x = 0; x < SIM.COLUMNS; x++) {
+          if (this.shelf.canPlaceRelic(def, { x, y }, rot)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  hasSpaceForReagent(): boolean {
+    for (let y = 0; y < this.shelf.rows; y++) {
+      for (let x = 0; x < SIM.COLUMNS; x++) {
+        if (this.shelf.canPlaceReagent({ x, y })) return true;
+      }
+    }
+    return false;
+  }
+
+  toggleOfferLock(kind: 'relic' | 'reagent', slotIndex: number): boolean {
+    if (!this.shop) return false;
+    const list = kind === 'relic' ? this.shop.relicOffers : this.shop.reagentOffers;
+    const offer = list[slotIndex];
+    if (!offer || offer.sold) return false;
+    offer.locked = !offer.locked;
+    return true;
+  }
+
+  buyRelicOffer(slotIndex: number, origin?: { x: number; y: number }, rotation = 0): boolean {
     if (!this.shop) return false;
     const offer = this.shop.relicOffers[slotIndex];
     if (!offer || offer.sold || this.tithe < offer.cost) return false;
     const def = getRelic(offer.id);
     if (!def) return false;
 
-    // Auto-place into first open shelf spot, or hold as pendingRelic for manual placement
-    for (let y = 0; y < this.shelf.rows; y++) {
-      for (let x = 0; x < SIM.COLUMNS; x++) {
-        if (this.shelf.canPlaceRelic(def, { x, y }, 0)) {
-          this.tithe -= offer.cost;
-          offer.sold = true;
-          this.shelf.placeRelic(def, { x, y }, 0);
-          return true;
+    if (origin) {
+      if (!this.shelf.canPlaceRelic(def, origin, rotation)) return false;
+      this.tithe -= offer.cost;
+      offer.sold = true;
+      this.shelf.placeRelic(def, origin, rotation);
+      return true;
+    }
+
+    // Auto-place into first open shelf spot (trying all rotations); NEVER deduct Tithe if shelf is full!
+    for (let rot = 0; rot < 4; rot++) {
+      for (let y = 0; y < this.shelf.rows; y++) {
+        for (let x = 0; x < SIM.COLUMNS; x++) {
+          if (this.shelf.canPlaceRelic(def, { x, y }, rot)) {
+            this.tithe -= offer.cost;
+            offer.sold = true;
+            this.shelf.placeRelic(def, { x, y }, rot);
+            return true;
+          }
         }
       }
     }
-    this.tithe -= offer.cost;
-    offer.sold = true;
-    this.pendingRelic = def;
-    return true;
+    return false;
   }
 
-  buyReagentOffer(slotIndex: number): boolean {
+  buyReagentOffer(slotIndex: number, cell?: { x: number; y: number }): boolean {
     if (!this.shop) return false;
     const offer = this.shop.reagentOffers[slotIndex];
     if (!offer || offer.sold || this.tithe < offer.cost) return false;
     const def = REAGENTS.find((r) => r.id === offer.id);
     if (!def) return false;
+
+    if (cell) {
+      if (!this.shelf.canPlaceReagent(cell)) return false;
+      this.tithe -= offer.cost;
+      offer.sold = true;
+      this.shelf.placeReagent(def, cell);
+      return true;
+    }
+
+    // Prefer open socket cell, then any open shelf cell; NEVER deduct Tithe if none available!
     for (let y = 0; y < this.shelf.rows; y++) {
       for (let x = 0; x < SIM.COLUMNS; x++) {
-        if (!this.shelf.relicAt(x, y) && !this.shelf.reagentAt(x, y)) {
+        if (this.shelf.relicAt(x, y) && this.shelf.canPlaceReagent({ x, y })) {
+          this.tithe -= offer.cost;
+          offer.sold = true;
+          this.shelf.placeReagent(def, { x, y });
+          return true;
+        }
+      }
+    }
+    for (let y = 0; y < this.shelf.rows; y++) {
+      for (let x = 0; x < SIM.COLUMNS; x++) {
+        if (this.shelf.canPlaceReagent({ x, y })) {
           this.tithe -= offer.cost;
           offer.sold = true;
           this.shelf.placeReagent(def, { x, y });
@@ -273,7 +329,17 @@ const COLLECTION_KEY = 'bezel_bone_3d_collection_v1';
 export function loadCollection(): CollectionProgress {
   try {
     const raw = localStorage.getItem(COLLECTION_KEY);
-    if (raw) return JSON.parse(raw) as CollectionProgress;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<CollectionProgress>;
+      return {
+        discoveredRelics: parsed.discoveredRelics ?? ['knuckle_nail', 'ossuary_wick'],
+        defeatedEnemies: parsed.defeatedEnemies ?? [],
+        highestVigilCleared: parsed.highestVigilCleared ?? 0,
+        bestEndlessCheckpoint: parsed.bestEndlessCheckpoint ?? 0,
+        dailyCompletedDates: parsed.dailyCompletedDates ?? [],
+        selectedPaletteId: parsed.selectedPaletteId === 'reliquary_brass' ? 'reliquary' : (parsed.selectedPaletteId ?? 'reliquary'),
+      };
+    }
   } catch { /* ignore */ }
   return {
     discoveredRelics: ['knuckle_nail', 'ossuary_wick'],
@@ -281,7 +347,7 @@ export function loadCollection(): CollectionProgress {
     highestVigilCleared: 0,
     bestEndlessCheckpoint: 0,
     dailyCompletedDates: [],
-    selectedPaletteId: 'reliquary_brass',
+    selectedPaletteId: 'reliquary',
   };
 }
 
@@ -289,6 +355,38 @@ export function saveCollection(col: CollectionProgress): void {
   try {
     localStorage.setItem(COLLECTION_KEY, JSON.stringify(col));
   } catch { /* ignore */ }
+}
+
+export function recordCollectionProgress(col: CollectionProgress, run: RunController, todayIso?: string): CollectionProgress {
+  let changed = false;
+  for (const r of run.shelf.relics) {
+    if (!col.discoveredRelics.includes(r.def.id)) {
+      col.discoveredRelics.push(r.def.id);
+      changed = true;
+    }
+  }
+  if (run.encounter.won) {
+    if (!col.defeatedEnemies.includes(run.encounter.enemy.def.id)) {
+      col.defeatedEnemies.push(run.encounter.enemy.def.id);
+      changed = true;
+    }
+    if (run.mode === 'endless' && run.checkpointIndex + 1 > col.bestEndlessCheckpoint) {
+      col.bestEndlessCheckpoint = run.checkpointIndex + 1;
+      changed = true;
+    }
+    if (run.mode !== 'endless' && run.checkpointIndex >= SIM.CHECKPOINTS - 1) {
+      if (run.vigil > col.highestVigilCleared) {
+        col.highestVigilCleared = run.vigil;
+        changed = true;
+      }
+      if (run.mode === 'daily' && todayIso && !col.dailyCompletedDates.includes(todayIso)) {
+        col.dailyCompletedDates.push(todayIso);
+        changed = true;
+      }
+    }
+  }
+  if (changed) saveCollection(col);
+  return col;
 }
 
 export function saveRunSummary(run: RunController): void {
@@ -303,6 +401,7 @@ export function saveRunSummary(run: RunController): void {
       tithe: run.tithe,
       shelfRows: run.shelf.rows,
       relics: run.shelf.relics.map((r) => ({ id: r.def.id, x: r.origin.x, y: r.origin.y, rot: r.rotation })),
+      reagents: run.shelf.reagents.map((rg) => ({ id: rg.def.id, x: rg.cell.x, y: rg.cell.y, fused: rg.fused })),
     }));
   } catch { /* ignore */ }
 }
@@ -323,6 +422,7 @@ export function loadSavedRun(): RunController | null {
       mode: GameMode; seed: number; vigil: number; kitId: string; expandedRules: boolean;
       checkpointIndex: number; tithe: number; shelfRows: number;
       relics: { id: string; x: number; y: number; rot: number }[];
+      reagents?: { id: string; x: number; y: number; fused?: boolean }[];
     };
     const run = new RunController({
       mode: data.mode,
@@ -338,10 +438,18 @@ export function loadSavedRun(): RunController | null {
       const def = getRelic(r.id);
       if (def) run.shelf.placeRelic(def, { x: r.x, y: r.y }, r.rot);
     }
+    for (const rg of data.reagents ?? []) {
+      const def = REAGENTS.find((x) => x.id === rg.id);
+      if (def) run.shelf.placeReagent(def, { x: rg.x, y: rg.y }, Boolean(rg.fused));
+    }
+    const endlessScale = run.checkpointIndex >= SIM.CHECKPOINTS
+      ? Math.pow(1.32, run.checkpointIndex - SIM.CHECKPOINTS + 1)
+      : 1.0;
     run.encounter = new Encounter(Math.min(run.checkpointIndex, SIM.CHECKPOINTS - 1), (run.seed + run.checkpointIndex * 7919) >>> 0, {
       shelf: run.shelf,
       vigil: run.vigil,
       expandedRules: run.expandedRules,
+      endlessScale,
     });
     run.encounter.start();
     return run;

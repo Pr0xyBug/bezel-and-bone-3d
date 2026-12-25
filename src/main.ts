@@ -2,6 +2,7 @@
 import { h, render } from 'preact';
 import { warmDom } from '@campaign/engine/kit3d/app';
 import './ui/styles.css';
+import { PALETTES } from './content';
 import { ReliquaryAudio } from './audio/manager';
 import { playTurnCues, snapshotRelics, type TurnSnap } from './audio/turnCues';
 import { ReliquaryScene } from './render/scene';
@@ -11,6 +12,7 @@ import {
   hasSavedRun,
   loadCollection,
   loadSavedRun,
+  recordCollectionProgress,
   saveCollection,
   saveRunSummary,
   type FallPreview,
@@ -29,6 +31,7 @@ declare global {
         wicks: number;
         tithe: number;
         relicCount: number;
+        reagentCount: number;
         hasPreview: boolean;
         selectedRelicUid: number | null;
       };
@@ -36,6 +39,7 @@ declare global {
       startRun: (opts?: { mode?: GameMode; kitId?: string; vigil?: number; expandedRules?: boolean }) => void;
       openShop: () => void;
       openCollection: () => void;
+      openOptions: () => void;
       openTitle: () => void;
       previewBestSwap: () => FallPreview | null;
       commitBestSwap: () => boolean;
@@ -61,16 +65,22 @@ async function boot(): Promise<void> {
   let preview: FallPreview | null = null;
   let showOptions = false;
   let showLog = false;
+  let showGuide = false;
   let collection = loadCollection();
   const todayIso = new Date().toISOString().slice(0, 10);
 
   let scene!: ReliquaryScene;
 
+  function applySelectedPalette(): void {
+    const pal = PALETTES.find((p) => p.id === collection.selectedPaletteId) ?? PALETTES[0];
+    if (pal && scene) scene.applyPalette(pal);
+  }
+
   function findBestSwap(): { swap: SwapMove; preview: FallPreview } | null {
     const swaps = run.encounter.board.legalSwaps();
     if (swaps.length === 0) return null;
     let best: { swap: SwapMove; preview: FallPreview } | null = null;
-    for (const s of swaps.slice(0, 18)) {
+    for (const s of swaps.slice(0, 24)) {
       const p = computeFallPreview(run.encounter, s);
       if (!p.legal) continue;
       if (!best || p.projectedDamage > best.preview.projectedDamage || (p.projectedDamage === best.preview.projectedDamage && p.mawDrinks.length > best.preview.mawDrinks.length)) {
@@ -122,10 +132,7 @@ async function boot(): Promise<void> {
     if (run.encounter.finished) {
       if (run.encounter.won) {
         if (run.mode !== 'endless' && run.checkpointIndex >= SIM.CHECKPOINTS - 1) audio.playCue('mus_run_won', { delay: 2.2 });
-        if (!collection.defeatedEnemies.includes(run.encounter.enemy.def.id)) {
-          collection.defeatedEnemies.push(run.encounter.enemy.def.id);
-          saveCollection(collection);
-        }
+        collection = recordCollectionProgress(collection, run, todayIso);
       }
       screen = 'summary';
     }
@@ -143,6 +150,7 @@ async function boot(): Promise<void> {
         vigil: opts.vigil,
         expandedRules: opts.expandedRules,
       });
+      collection = recordCollectionProgress(collection, run, todayIso);
       screen = 'battle';
       selectedTile = null;
       selectedRelicUid = null;
@@ -160,6 +168,10 @@ async function boot(): Promise<void> {
       selectedTile = null;
       selectedRelicUid = null;
       preview = null;
+      // BB-G07: Stop Title music and enter proper combat/ghost/daily audio mode on resume
+      audio.setDailyMode(run.mode === 'daily');
+      audio.setMusicMode(run.encounter.ghost ? 'ghost' : 'combat');
+      audio.setCombatIntensity(run.encounter.enemy.hp / Math.max(1, run.encounter.enemy.maxHp));
       sync();
     },
     openCollection() {
@@ -185,6 +197,11 @@ async function boot(): Promise<void> {
       showLog = !showLog;
       sync();
     },
+    toggleGuide() {
+      audio.playCue(showGuide ? 'ui_back' : 'ui_click');
+      showGuide = !showGuide;
+      sync();
+    },
     updateAudio(patch) {
       audio.setPrefs(patch);
       sync();
@@ -202,6 +219,10 @@ async function boot(): Promise<void> {
       if (!best) return;
       selectedTile = { col: best.swap.x1, row: best.swap.y1 };
       preview = best.preview;
+      // BB-G05: Auto-dismiss inspector on compact viewports so preview banner is never buried
+      if (window.innerWidth <= 900 || window.innerHeight <= 460) {
+        selectedRelicUid = null;
+      }
       audio.playCue('preview_trace');
       audio.playCue('tile_lift');
       sync();
@@ -212,23 +233,59 @@ async function boot(): Promise<void> {
     },
     enterShop() {
       run.completeCheckpoint();
+      collection = recordCollectionProgress(collection, run, todayIso);
       audio.playCue('tithe_gain');
       screen = run.runOver ? 'summary' : 'shop';
       audio.setMusicMode('shop');
+      saveRunSummary(run);
       sync();
     },
-    buyRelic(slot) {
-      if (run.buyRelicOffer(slot)) {
+    buyRelic(slot, origin, rotation) {
+      if (run.buyRelicOffer(slot, origin, rotation)) {
         audio.playCue('shop_buy');
-        audio.playCue('relic_snap', { delay: 0.25 });
+        audio.playCue('relic_snap', { delay: 0.2 });
+        collection = recordCollectionProgress(collection, run, todayIso);
         saveRunSummary(run);
         sync();
+        return true;
       }
+      audio.playCue('relic_invalid');
+      return false;
     },
-    buyReagent(slot) {
-      if (run.buyReagentOffer(slot)) {
+    buyReagent(slot, cell) {
+      if (run.buyReagentOffer(slot, cell)) {
         audio.playCue('shop_buy');
-        audio.playCue('reagent_place', { delay: 0.25 });
+        audio.playCue('reagent_place', { delay: 0.2 });
+        saveRunSummary(run);
+        sync();
+        return true;
+      }
+      audio.playCue('relic_invalid');
+      return false;
+    },
+    moveRelic(uid, origin, rotation) {
+      if (run.shelf.moveRelic(uid, origin, rotation)) {
+        audio.playCue('relic_snap');
+        saveRunSummary(run);
+        sync();
+        return true;
+      }
+      audio.playCue('relic_invalid');
+      return false;
+    },
+    moveReagent(uid, cell) {
+      if (run.shelf.moveReagent(uid, cell)) {
+        audio.playCue('reagent_place');
+        saveRunSummary(run);
+        sync();
+        return true;
+      }
+      audio.playCue('relic_invalid');
+      return false;
+    },
+    toggleOfferLock(kind, slot) {
+      if (run.toggleOfferLock(kind, slot)) {
+        audio.playCue('ui_click');
         sync();
       }
     },
@@ -236,24 +293,28 @@ async function boot(): Promise<void> {
       if (run.buyShelfRow()) {
         audio.playCue('tithe_gain');
         audio.playCue('shelf_row_unlock', { delay: 0.15 });
+        saveRunSummary(run);
         sync();
       }
     },
     rerollShop() {
       if (run.rerollShop()) {
         audio.playCue('shop_reroll');
+        saveRunSummary(run);
         sync();
       }
     },
     banishRelic(slot) {
       if (run.banishOffer(slot)) {
         audio.playCue('shop_banish');
+        saveRunSummary(run);
         sync();
       }
     },
     sellRelic(uid) {
       if (run.sellRelic(uid)) {
         audio.playCue('shop_sell');
+        saveRunSummary(run);
         sync();
       }
     },
@@ -263,6 +324,7 @@ async function boot(): Promise<void> {
       const nextRot = (inst.rotation + 1) % 4;
       if (run.shelf.moveRelic(uid, inst.origin, nextRot)) {
         audio.playCue('relic_rotate');
+        saveRunSummary(run);
         sync();
       } else {
         audio.playCue('relic_invalid');
@@ -284,6 +346,7 @@ async function boot(): Promise<void> {
       audio.playCue('unlock');
       collection = { ...collection, selectedPaletteId: paletteId };
       saveCollection(collection);
+      applySelectedPalette();
       sync();
     },
   };
@@ -318,6 +381,9 @@ async function boot(): Promise<void> {
         const swap: SwapMove = { x1: selectedTile.col, y1: selectedTile.row, x2: col, y2: row };
         const p = computeFallPreview(run.encounter, swap);
         if (p.legal && !preview) audio.playCue('preview_trace');
+        if (p.legal && (window.innerWidth <= 900 || window.innerHeight <= 460)) {
+          selectedRelicUid = null;
+        }
         preview = p.legal ? p : null;
         sync();
       }
@@ -336,7 +402,8 @@ async function boot(): Promise<void> {
     },
   });
 
-  // UI hover / disabled feedback (delegated so every button, pill and tab is covered).
+  applySelectedPalette();
+
   let lastHover: Element | null = null;
   uiEl.addEventListener('pointerover', (e) => {
     const t = (e.target as HTMLElement | null)?.closest('button, .pill');
@@ -357,12 +424,6 @@ async function boot(): Promise<void> {
     if (t) audio.playCue('page_codex');
   });
 
-  window.addEventListener('keydown', (e) => {
-    if (e.key.toLowerCase() === 'r' && selectedRelicUid !== null && screen === 'shop') {
-      actions.rotateRelic(selectedRelicUid);
-    }
-  });
-
   function sync(): void {
     if (screen !== 'title') void scene.ensureArt();
     scene.setScreenMode(screen);
@@ -380,6 +441,7 @@ async function boot(): Promise<void> {
           audioPrefs: audio.getPrefs(),
           showOptions,
           showLog,
+          showGuide,
           todayIso,
         },
         actions,
@@ -396,12 +458,13 @@ async function boot(): Promise<void> {
       wicks: run.encounter.wicks,
       tithe: run.tithe,
       relicCount: run.shelf.relics.length,
+      reagentCount: run.shelf.reagents.length,
       hasPreview: Boolean(preview?.legal),
       selectedRelicUid,
     }),
     getStats: () => scene.getStats(),
     ensureArt: () => scene.ensureArt(),
-      getAudioCues: () => audio.getPlayedCues(),
+    getAudioCues: () => audio.getPlayedCues(),
     startRun: (opts) =>
       actions.startRun({
         mode: opts?.mode ?? 'standard',
@@ -416,6 +479,7 @@ async function boot(): Promise<void> {
       actions.enterShop();
     },
     openCollection: () => actions.openCollection(),
+    openOptions: () => actions.toggleOptions(),
     openTitle: () => actions.openTitle(),
     previewBestSwap: () => {
       actions.previewBestSwap();
@@ -431,9 +495,10 @@ async function boot(): Promise<void> {
       sync();
     },
     jumpCheckpoint: (cpIndex: number) => {
-      run.checkpointIndex = Math.max(0, cpIndex) - 1;
+      const clamped = run.mode === 'endless' ? Math.max(0, cpIndex) : Math.min(SIM.CHECKPOINTS - 1, Math.max(0, cpIndex));
+      run.checkpointIndex = clamped - 1;
       run.proceedToNextCheckpoint();
-      run.checkpointIndex = Math.max(0, cpIndex);
+      run.checkpointIndex = clamped;
       screen = 'battle';
       sync();
     },

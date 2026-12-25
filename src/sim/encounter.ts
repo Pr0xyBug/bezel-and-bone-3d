@@ -148,6 +148,7 @@ export class GhostState {
   relics: RelicInstance[] = [];
   fed = 0;
   discharges = 0;
+  wicksDrainedTotal = 0;
 
   constructor(shade: ShadeDef) {
     this.name = shade.name;
@@ -160,18 +161,21 @@ export class GhostState {
       const inst = createRelicInstance(uid++, def, origin, item.rot);
       inst.footprintLive = item.cells.map(([x, y]) => ({ x, y }));
       const baseThresh = item.threshold ?? def.threshold;
-      inst.thresholdLive = Math.max(1, Math.ceil(baseThresh / 2));
+      inst.thresholdLive = Math.max(2, baseThresh);
       inst.temper = item.temper ?? 0;
       this.relics.push(inst);
     }
   }
 
-  relicFor(col: number, playerShelf: Shelf): RelicInstance | null {
+  relicFor(col: number, playerShelf: Shelf, tile?: TileType): RelicInstance | null {
     let best: RelicInstance | null = null;
     let bestRow = 1 << 20;
     for (const inst of this.relics) {
       if (!relicColumns(inst).includes(col)) continue;
       if (inst.thresholdLive > 0 && inst.charge >= inst.thresholdLive) continue;
+      if (tile !== undefined && inst.def.thirst.length > 0 && tile !== Tile.BLOOD && !inst.def.thirst.includes(tile)) {
+        continue;
+      }
       let top = 1 << 20;
       for (const c of inst.footprintLive) {
         if (c.x === col && c.y < top) top = c.y;
@@ -186,8 +190,8 @@ export class GhostState {
     return best;
   }
 
-  offer(col: number, playerShelf: Shelf): boolean {
-    const inst = this.relicFor(col, playerShelf);
+  offer(col: number, playerShelf: Shelf, tile?: TileType): boolean {
+    const inst = this.relicFor(col, playerShelf, tile);
     if (!inst) return false;
     inst.charge += 1;
     this.fed += 1;
@@ -195,21 +199,25 @@ export class GhostState {
   }
 
   discharge(shelf: Shelf, log: WhyEntry[], turn: number): number {
-    let wicksLost = 0;
+    let fired = 0;
     for (const inst of this.relics) {
       if (inst.thresholdLive <= 0 || inst.charge < inst.thresholdLive) continue;
       inst.charge = 0;
       this.discharges += 1;
-      wicksLost += 1;
+      fired += 1;
       for (const col of relicColumns(inst)) {
         shelf.addSilt(col, 1);
       }
       log.push({
         turn,
-        text: `GHOST ${inst.def.name} discharges: +1 silt, -1 wick`,
+        text: `GHOST ${inst.def.name} discharges: +1 silt${fired === 1 ? ', -1 wick' : ' (wick cap)'}`,
         kind: 'ghost',
       });
     }
+    // Cap Ghost wick drain to at most 1 wick per turn and at most 2 wicks per encounter
+    const canDrain = Math.max(0, 2 - this.wicksDrainedTotal);
+    const wicksLost = Math.min(1, fired, canDrain);
+    this.wicksDrainedTotal += wicksLost;
     return wicksLost;
   }
 
@@ -226,6 +234,7 @@ export class GhostState {
     out.dominantTag = this.dominantTag;
     out.fed = this.fed;
     out.discharges = this.discharges;
+    out.wicksDrainedTotal = this.wicksDrainedTotal;
     out.relics = this.relics.map((r) => ({
       ...r,
       origin: { ...r.origin },
@@ -288,7 +297,7 @@ export class Encounter {
     const extraWard = vigil >= 4 && this.checkpointIndex >= SIM.VIGIL4_WARD_FROM_CP ? 1 : 0;
 
     this.board = new Board(enemyDef.boardRows);
-    this.board.mercyP = mercyPForCheckpoint(this.checkpointIndex);
+    this.board.mercyP = this.checkpointIndex === 0 && vigil === 1 ? 0.45 : mercyPForCheckpoint(this.checkpointIndex);
     this.board.anchorEnabled = SIM.CHECKPOINT_ANCHOR[this.checkpointIndex] ?? true;
     this.board.queueLength = SIM.CHECKPOINT_QUEUE_LENGTH[this.checkpointIndex] ?? SIM.QUEUE_LENGTH;
 
@@ -317,7 +326,8 @@ export class Encounter {
     }
 
     const wickPenalty = vigil >= 5 ? 1 : 0;
-    this.wicksMax = Math.max(8, enemyDef.wicks - wickPenalty);
+    const cp1Grace = this.checkpointIndex === 0 && vigil === 1 ? 4 : 0;
+    this.wicksMax = Math.max(8, enemyDef.wicks - wickPenalty + cp1Grace);
     this.wicks = this.wicksMax;
     this.tallyNormal = new Int32Array(SIM.COLUMNS);
     this.tallyPierce = new Int32Array(SIM.COLUMNS);
@@ -527,8 +537,44 @@ export class Encounter {
     // Discharge ready relics
     this.runDischarges();
 
+    // Bridging Tallowdrop (+wick when 2+ touched relics fire) & Cabochon (+fervour per touched firer)
+    const firedSet = new Set(this.dischargedThisTurnUids);
+    for (const rg of this.shelf.reagents) {
+      if (rg.mode !== 'BRIDGING') continue;
+      const firers = rg.bridgedRelicUids.filter((uid) => firedSet.has(uid)).length;
+      if (rg.def.bridgeWickOnMultiFire > 0 && firers >= 2) {
+        const gain = rg.def.bridgeWickOnMultiFire * (rg.fused ? 2 : 1);
+        this.wicks = Math.min(SIM.WICK_CAP, this.wicks + gain);
+        this.log.push({ turn: this.turn, text: `BRIDGING ${rg.def.name}: +${gain} wick (${firers} fired)`, kind: 'info' });
+      }
+      if (rg.def.bridgeFervourPerFirer > 0 && firers > 0) {
+        const gain = firers * rg.def.bridgeFervourPerFirer * (rg.fused ? 1.5 : 1);
+        this.fervour += gain;
+        this.log.push({ turn: this.turn, text: `BRIDGING ${rg.def.name}: +${gain.toFixed(2)} Fervour`, kind: 'info' });
+      }
+    }
+
     // Settle sediment -> silt
     const siltAddedCols = this.shelf.settle();
+
+    // Bridging Rime: silt in my column recedes per turn
+    for (const rg of this.shelf.reagents) {
+      if (rg.mode === 'BRIDGING' && rg.def.bridgeSiltRecede > 0) {
+        const amt = rg.def.bridgeSiltRecede * (rg.fused ? 2 : 1);
+        const beforeDrowned = new Set(
+          this.shelf.relics.filter((r) => this.shelf.isDrowned(r, this.turn)).map((r) => r.uid),
+        );
+        const removed = this.shelf.scourSilt(rg.cell.x, amt);
+        if (removed > 0) {
+          this.log.push({ turn: this.turn, text: `BRIDGING ${rg.def.name}: silt recedes -${removed} in ${colLabel(rg.cell.x)}`, kind: 'silt' });
+          for (const inst of this.shelf.relicsInOrder()) {
+            if (beforeDrowned.has(inst.uid) && !this.shelf.isDrowned(inst, this.turn)) {
+              this.fireTrigger(inst, Trigger.ON_UNDROWN, -1);
+            }
+          }
+        }
+      }
+    }
     for (const col of siltAddedCols) {
       this.log.push({ turn: this.turn, text: `SILT rises in ${colLabel(col)} -> ${this.shelf.silt[col]}`, kind: 'silt' });
       for (const inst of this.shelf.relicsInOrder()) {
@@ -722,7 +768,7 @@ export class Encounter {
   }
 
   private settleOrFeed(col: number, tile: TileType): void {
-    if (this.ghost && this.ghost.offer(col, this.shelf)) {
+    if (this.ghost && this.ghost.offer(col, this.shelf, tile)) {
       this.moteEventsThisTurn.push({ col, tile, outcome: 'ghost' });
       return;
     }
@@ -766,6 +812,7 @@ export class Encounter {
           const kRes = this.shelf.stepKindle(inst);
           if (kRes === 'CRACKED') {
             for (const op of inst.def.kindleCrack) this.execOp(inst, op);
+            this.fireTrigger(inst, Trigger.ON_CRACK, -1);
           }
         }
       }
@@ -837,6 +884,43 @@ export class Encounter {
         return [...s].sort((a, b) => a - b);
       }
       case Target.WARDED_COLUMNS: return [...this.enemy.ward];
+      case Target.COLUMN_WITH_MOST: {
+        let bestCol = mine[0] ?? 0;
+        let bestVal = -1;
+        for (let c = 0; c < SIM.COLUMNS; c++) {
+          const v = op.tileFrom >= 0
+            ? this.board.tilesOfTypeInColumns([c], op.tileFrom as TileType)
+            : (this.shelf.silt[c] ?? 0);
+          if (v > bestVal) {
+            bestVal = v;
+            bestCol = c;
+          }
+        }
+        return [bestCol];
+      }
+      case Target.MY_DEPTH_BAND: {
+        const myBand = depthBand(relicDeepestRow(inst));
+        const colsSet = new Set<number>(mine);
+        for (const other of this.shelf.relics) {
+          if (depthBand(relicDeepestRow(other)) === myBand) {
+            for (const c of relicColumns(other)) colsSet.add(c);
+          }
+        }
+        return [...colsSet].sort((a, b) => a - b);
+      }
+      case Target.DEEPEST_OCCUPIED_COLUMN: {
+        let bestCol = mine[0] ?? 0;
+        let bestRow = -1;
+        for (const other of this.shelf.relics) {
+          for (const cell of other.footprintLive) {
+            if (cell.y > bestRow) {
+              bestRow = cell.y;
+              bestCol = cell.x;
+            }
+          }
+        }
+        return [bestCol];
+      }
       case Target.ALL_COLUMNS:
       case Target.BOARD_ROW_FROM_BOTTOM: return [0, 1, 2, 3, 4, 5, 6];
       default: return mine;
@@ -884,12 +968,23 @@ export class Encounter {
       case Op.WICK:
         this.wicks = Math.min(SIM.WICK_CAP, Math.max(0, this.wicks + Math.round(raw)));
         break;
-      case Op.SILT:
+      case Op.SILT: {
+        const beforeDrowned = raw < 0
+          ? new Set(this.shelf.relics.filter((r) => this.shelf.isDrowned(r, this.turn)).map((r) => r.uid))
+          : null;
         for (const c of cols) {
           if (raw < 0) this.shelf.scourSilt(c, Math.abs(Math.round(raw)));
           else this.shelf.addSilt(c, Math.round(raw));
         }
+        if (beforeDrowned) {
+          for (const other of this.shelf.relicsInOrder()) {
+            if (beforeDrowned.has(other.uid) && !this.shelf.isDrowned(other, this.turn)) {
+              this.fireTrigger(other, Trigger.ON_UNDROWN, -1);
+            }
+          }
+        }
         break;
+      }
       case Op.SEDIMENT:
         for (const c of cols) {
           if (raw < 0) this.shelf.removeGrains(c, Math.abs(Math.round(raw)));
@@ -934,6 +1029,34 @@ export class Encounter {
         for (const other of this.shelf.relics) {
           if (other.uid !== inst.uid && relicColumns(other).some((c) => cols.includes(c)) && other.thresholdLive > 0) {
             other.charge = Math.min(other.thresholdLive, other.charge + amt);
+          }
+        }
+        break;
+      }
+      case Op.DESTROY_SHAPE: {
+        let left = Math.max(1, Math.floor(raw || op.count));
+        for (const c of cols) {
+          const h = this.board.columnHeight(c);
+          for (let r = 0; r < h && left > 0; r++) {
+            const tile = this.board.getTile(c, r);
+            if (tile >= 0) {
+              this.deliverShards(c, tile as TileType, 1, 0);
+              const nextT = this.rng.refillCols[c]!.randInt(0, 4) as TileType;
+              this.board.setTile(c, r, nextT);
+              left -= 1;
+            }
+          }
+        }
+        break;
+      }
+      case Op.REWRITE_QUEUE: {
+        const toT = (op.tileTo >= 0 ? op.tileTo : (inst.def.sign >= 0 ? inst.def.sign : Tile.BONE)) as TileType;
+        let left = Math.max(1, Math.floor(raw || op.count));
+        for (const c of cols) {
+          const h = this.board.columnHeight(c);
+          for (let r = h - 1; r >= 0 && left > 0; r--) {
+            this.board.setTile(c, r, toT);
+            left -= 1;
           }
         }
         break;

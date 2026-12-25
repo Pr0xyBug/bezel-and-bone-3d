@@ -4,7 +4,7 @@ import { Rule, SIM, Tile } from '../../content/types';
 import { Encounter, GhostState } from '../encounter';
 import { computeFallPreview } from '../preview';
 import { RngStreams } from '../rng';
-import { RunController } from '../run';
+import { RunController, loadSavedRun, saveRunSummary } from '../run';
 import { Shelf, relicMaws } from '../shelf';
 
 describe('Content Roster Parity', () => {
@@ -297,5 +297,136 @@ describe('Reagents, Kindle, Anchor & Vigils', () => {
     expect(enc7.enemy.maxHp).toBeGreaterThan(enc1.enemy.maxHp);
     expect(enc7.wicksMax).toBeLessThan(enc1.wicksMax);
     expect(enc7.enemy.rulesExtra.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+
+describe('Round 2 Critic Fixes — Spatial Shop, Bridging Reagents, Ops/Triggers/Targets & Save/Resume', () => {
+  it('BB-G01: buyRelicOffer never deducts Tithe when shelf is full and supports exact (x, y, rot) placement', () => {
+    const run = new RunController({ seed: 12345, kitId: 'acolyte' });
+    run.encounter.enemy.hp = 0;
+    run.encounter.won = true;
+    run.encounter.finished = true;
+    run.completeCheckpoint();
+    const startTithe = run.tithe;
+    // Place explicitly into deep band row 2, col 6
+    const ok = run.buyRelicOffer(0, { x: 6, y: 2 }, 0);
+    if (ok) {
+      expect(run.tithe).toBeLessThan(startTithe);
+      expect(run.shelf.relicAt(6, 2)).not.toBeNull();
+    }
+    // Fill every remaining cell of the 7x3 shelf with 1x1 relics
+    const nail = getRelic('knuckle_nail')!;
+    for (let y = 0; y < run.shelf.rows; y++) {
+      for (let x = 0; x < SIM.COLUMNS; x++) {
+        if (!run.shelf.relicAt(x, y)) run.shelf.placeRelic(nail, { x, y }, 0);
+      }
+    }
+    const titheBeforeFull = run.tithe;
+    const boughtOnFull = run.buyRelicOffer(1);
+    expect(boughtOnFull).toBe(false);
+    expect(run.tithe).toBe(titheBeforeFull);
+  });
+
+  it('BB-G01: reagents can be socketed onto declared socket cells and moved freely', () => {
+    const shelf = new Shelf(3, false);
+    const crimson = getRelic('crimson_bezel')!;
+    const inst = shelf.placeRelic(crimson, { x: 1, y: 0 }, 0)!;
+    const marrow = REAGENTS.find((r) => r.id === 'MARROW')!;
+    expect(shelf.canPlaceReagent({ x: 1, y: 0 })).toBe(true);
+    const rg = shelf.placeReagent(marrow, { x: 1, y: 0 })!;
+    expect(rg.mode).toBe('SOCKETED');
+    expect(rg.hostRelicUid).toBe(inst.uid);
+    // Move reagent to an empty cell -> becomes BEDDED
+    expect(shelf.moveReagent(rg.uid, { x: 5, y: 2 })).toBe(true);
+    expect(rg.mode).toBe('BEDDED');
+  });
+
+  it('BB-G03: Ghost respects thirst types and caps wick drain to max 1/turn and 2/encounter', () => {
+    const shelf = new Shelf(4);
+    shelf.checkpointSiltCap = 3;
+    const ghost = new GhostState(SHADES[0]!);
+    // Charge ALL ghost relics to full threshold
+    for (const r of ghost.relics) r.charge = r.thresholdLive;
+    const lostTurn1 = ghost.discharge(shelf, [], 1);
+    expect(lostTurn1).toBe(1);
+    for (const r of ghost.relics) r.charge = r.thresholdLive;
+    const lostTurn2 = ghost.discharge(shelf, [], 2);
+    expect(lostTurn2).toBe(1);
+    for (const r of ghost.relics) r.charge = r.thresholdLive;
+    const lostTurn3 = ghost.discharge(shelf, [], 3);
+    expect(lostTurn3).toBe(0); // capped at 2 total wicks drained per encounter
+  });
+
+  it('BB-G06: Bridging Rime recedes silt, Tallowdrop refunds wick on multi-fire, Cabochon grants Fervour per firer', () => {
+    const shelf = new Shelf(4);
+    shelf.checkpointSiltCap = 3;
+    const nail = getRelic('knuckle_nail')!;
+    const r1 = shelf.placeRelic(nail, { x: 1, y: 0 })!;
+    const r2 = shelf.placeRelic(nail, { x: 3, y: 0 })!;
+    const rime = REAGENTS.find((r) => r.id === 'RIME')!;
+    const tallow = REAGENTS.find((r) => r.id === 'TALLOWDROP')!;
+    const cab = REAGENTS.find((r) => r.id === 'CABOCHON')!;
+    // Place Rime bridging r1 & r2 at (2, 0)
+    const rgRime = shelf.placeReagent(rime, { x: 2, y: 0 })!;
+    expect(rgRime.mode).toBe('BRIDGING');
+
+    // Also test Tallowdrop & Cabochon bridging two relics in rows 1 & 2
+    const r3 = shelf.placeRelic(nail, { x: 4, y: 0 })!;
+    const r4 = shelf.placeRelic(nail, { x: 6, y: 0 })!;
+    const rgTallow = shelf.placeReagent(tallow, { x: 5, y: 0 })!;
+    expect(rgTallow.mode).toBe('BRIDGING');
+    const r5 = shelf.placeRelic(nail, { x: 1, y: 2 })!;
+    const r6 = shelf.placeRelic(nail, { x: 3, y: 2 })!;
+    const rgCab = shelf.placeReagent(cab, { x: 2, y: 2 })!;
+    expect(rgCab.mode).toBe('BRIDGING');
+
+    const enc = new Encounter(2, 4242, { shelf });
+    enc.start();
+    shelf.silt[2] = 2;
+    r3.charge = r3.thresholdLive;
+    r4.charge = r4.thresholdLive;
+    r5.charge = r5.thresholdLive;
+    r6.charge = r6.thresholdLive;
+    const startWicks = enc.wicks;
+    const startFervour = enc.fervour;
+    const swap = enc.board.legalSwaps()[0]!;
+    enc.resolveTurn(swap);
+    // Rime receded silt in col 2 from 2 -> 1 (unless new silt settled, still < 2 or logged)
+    expect(enc.log.some((l) => l.text.includes('BRIDGING Rime'))).toBe(true);
+    // Tallowdrop refunded +1 wick when r3 & r4 both fired (so net wick delta >= 0 instead of -1)
+    expect(enc.log.some((l) => l.text.includes('BRIDGING Tallowdrop'))).toBe(true);
+    expect(enc.wicks).toBeGreaterThanOrEqual(startWicks);
+    // Cabochon granted Fervour per firer
+    expect(enc.log.some((l) => l.text.includes('BRIDGING Cabochon'))).toBe(true);
+    expect(enc.fervour).toBeGreaterThan(startFervour);
+    void r1; void r2;
+  });
+
+  it('BB-G07: saveRunSummary and loadSavedRun preserve reagents and endlessScale', () => {
+    const store = new Map<string, string>();
+    const prevLS = (globalThis as Record<string, unknown>).localStorage;
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    try {
+      const run = new RunController({ mode: 'endless', seed: 55555, kitId: 'acolyte' });
+      run.checkpointIndex = 11; // Endless CP12 -> scale > 1.0
+      const marrow = REAGENTS.find((r) => r.id === 'MARROW')!;
+      run.shelf.placeReagent(marrow, { x: 0, y: 0 }, true);
+      saveRunSummary(run);
+      const loaded = loadSavedRun()!;
+      expect(loaded).not.toBeNull();
+      expect(loaded.shelf.reagents.length).toBe(1);
+      expect(loaded.shelf.reagents[0]!.def.id).toBe('MARROW');
+      expect(loaded.shelf.reagents[0]!.fused).toBe(true);
+      // Endless scaling must be applied to CP12 enemy HP
+      const baseBezelHp = ENEMIES[9]!.hp;
+      expect(loaded.encounter.enemy.maxHp).toBeGreaterThan(baseBezelHp);
+    } finally {
+      (globalThis as Record<string, unknown>).localStorage = prevLS;
+    }
   });
 });

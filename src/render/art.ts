@@ -2,7 +2,7 @@
 // relic footprint bodies + ornaments with tag-based material tinting, reagents and CP1-CP3 enemy statues.
 // Conventions (Artist): 1.0u = 1 cell, +Y up, +Z front; relics grounded at footprint bottom-centre (y = 0).
 import * as THREE from 'three/webgpu';
-import { SIM, Tag, TILE_COUNT, type TileType } from '../content/types';
+import { SIM, Tag, TILE_COLORS, TILE_COUNT, Tile, type PaletteDef, type TileType } from '../content/types';
 import { rotateCells } from '../content';
 import type { Encounter } from '../sim/encounter';
 import type { RelicInstance } from '../sim/shelf';
@@ -137,6 +137,34 @@ export class ReliquaryArt {
   private screenMode = 'battle';
   private activeEnemy: string | null = null;
   private candleClock: THREE.Object3D | null = null;
+  private candleWaxNode: THREE.Object3D | null = null;
+  private enemyAlcove: THREE.Object3D | null = null;
+  private cabinetFrame: THREE.Object3D | null = null;
+  private shelfCase: THREE.Object3D | null = null;
+  private alcoveRimLight: THREE.PointLight | null = null;
+  private pipGeo = new THREE.BoxGeometry(0.14, 0.14, 0.08);
+  private chargeBarGeo = new THREE.BoxGeometry(0.66, 0.08, 0.06);
+  private pipMats = Array.from({ length: TILE_COUNT }, (_, idx) => {
+    const hex = TILE_COLORS[idx as TileType];
+    return new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: 0.55,
+      roughness: 0.25,
+      metalness: 0.2,
+    });
+  });
+  private chargeBgMat = new THREE.MeshBasicMaterial({ color: '#1a1410' });
+  private chargeFillMat = new THREE.MeshBasicMaterial({ color: '#f5cf6e' });
+  private ghostPipMat = new THREE.MeshBasicMaterial({ color: '#8ad4c8', transparent: true, opacity: 0.85 });
+  private wardClampMat = new THREE.MeshStandardMaterial({
+    color: '#9aa8bc',
+    emissive: '#4d658c',
+    emissiveIntensity: 0.45,
+    roughness: 0.28,
+    metalness: 0.88,
+  });
+  private wardRailMat = new THREE.MeshBasicMaterial({ color: '#8ea8cc', transparent: true, opacity: 0.72 });
   private flameSprite: THREE.Sprite | null = null;
   private flameTex: THREE.Texture | null = null;
   private flameFrame = 0;
@@ -211,28 +239,53 @@ export class ReliquaryArt {
     const g = this.envGroup;
     const env = (n: string) => this.templates.get(`env/${n}`)!;
     placeClone(env('env_workbench'), g, [0, 0, 0]);
-    placeClone(env('env_chapel_backdrop'), g, [0, 0, -4.6]);
-    placeClone(env('env_cabinet_frame'), g, [0, CABINET_Y, CABINET_Z]);
-    placeClone(env('env_shelf_case'), g, [0, CABINET_Y, CABINET_Z]);
+    const backdrop = placeClone(env('env_chapel_backdrop'), g, [0, 0, -4.6]);
+    // Extend dark stone chapel nave wings so widescreen / orbit never shows raw #000000 void strips (BB-A06/BB-M04)
+    const wingMat = new THREE.MeshStandardMaterial({ color: '#1d1714', roughness: 0.94, metalness: 0.04 });
+    const wingGeo = new THREE.PlaneGeometry(58, 36);
+    const naveBack = new THREE.Mesh(wingGeo, wingMat);
+    naveBack.position.set(0, 10, -5.25);
+    g.add(naveBack);
+    void backdrop;
+
+    this.cabinetFrame = placeClone(env('env_cabinet_frame'), g, [0, CABINET_Y, CABINET_Z]);
+    this.shelfCase = placeClone(env('env_shelf_case'), g, [0, CABINET_Y, CABINET_Z]);
     placeClone(env('env_brass_lip'), g, [0, CABINET_Y + 6.2, 0]);
     placeClone(env('env_board_lattice'), g, [0, CABINET_Y + 6.7, 0]);
     placeClone(env('env_queue_rail'), g, [0, CABINET_Y + 15.55, 0.1]);
     this.candleClock = placeClone(env('env_candle_clock'), g, [-6.0, CABINET_Y, 1.8]);
-    placeClone(env('env_enemy_alcove'), g, [6.45, CABINET_Y, 0.35]);
+    this.candleWaxNode = this.candleClock.getObjectByName('wax_column') ?? null;
+    if (!this.candleWaxNode) {
+      this.candleClock.traverse((o) => {
+        if (!this.candleWaxNode && /wax/i.test(o.name)) this.candleWaxNode = o;
+      });
+    }
+    // Shift enemy alcove slightly back (z = 0.20) so it clears workbench props cleanly (BB-M07)
+    this.enemyAlcove = placeClone(env('env_enemy_alcove'), g, [6.45, CABINET_Y, 0.2]);
+    // Dark recessed velvet/charcoal backer inside the alcove so stone statues pop sharply (BB-A09/BB-M05)
+    const alcoveBack = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.55, 4.4),
+      new THREE.MeshStandardMaterial({ color: '#161113', roughness: 0.95, metalness: 0.05 }),
+    );
+    alcoveBack.position.set(0, 2.75, -0.18);
+    this.enemyAlcove.add(alcoveBack);
 
-    // Museum lighting: warm key from the front, soft fill on the shelf, and a spot on the enemy alcove.
-    const shelfFill = new THREE.PointLight('#ffd9a0', 26, 14, 1.6);
-    shelfFill.position.set(0, 5.2, 5.5);
+    // Oblique museum lighting: eliminates dead-center specular hotspot (BB-M10/BB-A07) and strengthens candle hierarchy (BB-A06)
+    const shelfFill = new THREE.PointLight('#ffd69a', 19, 15, 1.7);
+    shelfFill.position.set(2.8, 5.2, 6.0);
     g.add(shelfFill);
-    const boardFill = new THREE.PointLight('#ffe6c0', 18, 16, 1.6);
-    boardFill.position.set(0, 12.5, 6.0);
-    g.add(boardFill);
-    const alcoveSpot = new THREE.SpotLight('#ffe2b8', 60, 14, 0.42, 0.55, 1.2);
-    alcoveSpot.position.set(6.45, CABINET_Y + 5.4, 3.2);
-    alcoveSpot.target.position.set(6.45, CABINET_Y + 1.8, 0.4);
+    const boardKey = new THREE.PointLight('#ffdfba', 11, 18, 1.8);
+    boardKey.position.set(-4.6, 13.8, 7.2);
+    g.add(boardKey);
+    const alcoveSpot = new THREE.SpotLight('#ffe4b8', 74, 15, 0.40, 0.50, 1.15);
+    alcoveSpot.position.set(6.45, CABINET_Y + 5.6, 3.5);
+    alcoveSpot.target.position.set(6.45, CABINET_Y + 2.0, 0.3);
     g.add(alcoveSpot, alcoveSpot.target);
-    const candleFill = new THREE.PointLight('#ffc98a', 10, 9, 1.6);
-    candleFill.position.set(-6.0, 4.5, 4.5);
+    this.alcoveRimLight = new THREE.PointLight('#ffb96a', 18, 7, 1.6);
+    this.alcoveRimLight.position.set(6.45, CABINET_Y + 3.1, -0.05);
+    g.add(this.alcoveRimLight);
+    const candleFill = new THREE.PointLight('#ffbe78', 14, 11, 1.5);
+    candleFill.position.set(-6.0, 5.0, 4.2);
     g.add(candleFill);
 
     // Locked shelf rows (S4..S6 until bought) get brass shelf shutters.
@@ -314,6 +367,16 @@ export class ReliquaryArt {
         continue;
       }
       old.visible = false;
+      for (const p of parts) {
+        const mat = p.material as THREE.MeshStandardMaterial;
+        if (mat && mat.isMeshStandardMaterial) {
+          mat.roughness = Math.max(mat.roughness ?? 0.3, 0.30);
+          if (t === Tile.BLOOD) {
+            mat.emissive = new THREE.Color('#8a1d2e');
+            mat.emissiveIntensity = Math.max(mat.emissiveIntensity ?? 0, 0.34);
+          }
+        }
+      }
       const inst = makeInstanced(parts, SIM.COLUMNS * SIM.BOARD_MAX_ROWS, root);
       this.tileParts.push(inst);
       this.tileLocals.push(parts.map((p) => p.local));
@@ -453,6 +516,24 @@ export class ReliquaryArt {
     }
     if (this.siltParts.length) setInstances(this.siltParts, siltM, this.siltLocals);
     if (this.grainParts.length) setInstances(this.grainParts, grainM, this.grainLocals);
+
+    // BB-G03: On-shelf Ghost column & charge telegraphs so Ghost relics are never invisible
+    if (enc.ghost) {
+      for (const gr of enc.ghost.relics) {
+        const cols = [...new Set(gr.footprintLive.map((c) => c.x))];
+        const ratio = gr.thresholdLive > 0 ? Math.min(1, gr.charge / gr.thresholdLive) : 0;
+        for (const col of cols) {
+          const marker = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.12, 0.12), this.ghostPipMat);
+          marker.position.set(artColToX(col), artShelfRowToY(shelf.rows - 1) - 0.44, SHELF_FRONT_Z + 0.52);
+          this.host.relicGroup.add(marker);
+          if (ratio > 0) {
+            const fill = new THREE.Mesh(new THREE.BoxGeometry(0.80 * ratio, 0.14, 0.15), this.chargeFillMat);
+            fill.position.set(artColToX(col) - (0.80 * (1 - ratio)) / 2, artShelfRowToY(shelf.rows - 1) - 0.44, SHELF_FRONT_Z + 0.55);
+            this.host.relicGroup.add(fill);
+          }
+        }
+      }
+    }
     return true;
   }
 
@@ -522,32 +603,60 @@ export class ReliquaryArt {
         for (const c of cells) {
           if (authored.has(`${c.x},${c.y}`)) continue;
           const o = seg.clone(true);
-          // Segment is authored upright (y 0..0.94); lay it onto the shelf plane facing the camera.
-          o.rotation.x = Math.PI / 2;
-          o.position.set(artColToX(c.x) - cx, artShelfRowToY(c.y) - cy + 0.45, 0.2);
+          // BB-M02: Growth segments are authored upright (+Y up, +Z front, y 0..0.945). Keep upright facing +Z!
+          o.rotation.set(0, 0, 0);
+          o.position.set(artColToX(c.x) - cx, artShelfRowToY(c.y) - cy - 0.47, 0.02);
           pivot.add(o);
         }
       }
     }
 
-    // Ornament: Phase 1 sculpt for this relic id, mounted on the body's front face, centred on the footprint.
+    // Ornament: all 72 relic sculpts authored upright (+Y up, +Z front, y=0 base). Keep upright & centered (BB-M01)!
     const ornName = `relic_${inst.def.id}`;
-    // All 72 relics have a sculpted ornament (Phase 1 + Phase 2); stream in only the ones on the shelf.
     void RELIC_ORNAMENTS;
     const orn = this.lazy('relics', ornName);
     if (orn) {
       const o = orn.clone(true);
       const ext = Math.min(bw, bh);
-      const fit = Math.min(1, (ext * 0.78) / 0.7);
+      const fit = Math.min(1.05, (ext * 0.80) / 0.7);
       o.scale.setScalar(fit);
-      // Stand the ornament upright in front of the plaque, resting against the front face.
-      // Ornaments are authored standing upright (base at y = 0). Tip them forward so they rest on the plaque's
-      // front face (+Z) like a mounted museum piece, centred on the footprint.
-      o.rotation.x = Math.PI / 2;
-      const ornH = 0.6 * fit;
-      o.position.set(0, ornH / 2, 0.33);
+      o.rotation.set(0, 0, (inst.rotation % 4) * (Math.PI / 2));
+      const box = new THREE.Box3().setFromObject(o);
+      const ornH = Math.max(0.25, box.max.y - box.min.y);
+      o.position.set(0, -ornH * 0.46, 0.34);
       holder.add(o);
     }
+
+    // BB-A11: Glanceable on-shelf Sign/Thirst enamel pips & miniature glowing charge gauge
+    const uiOverlay = new THREE.Group();
+    if (inst.def.sign >= 0 && inst.def.sign < TILE_COUNT) {
+      const signPip = new THREE.Mesh(this.pipGeo, this.pipMats[inst.def.sign]!);
+      signPip.position.set(-bw * 0.34, bh * 0.34, 0.54);
+      uiOverlay.add(signPip);
+    }
+    inst.def.thirst.slice(0, 2).forEach((th, idx) => {
+      if (th >= 0 && th < TILE_COUNT) {
+        const thPip = new THREE.Mesh(this.pipGeo, this.pipMats[th]!);
+        thPip.scale.setScalar(0.85);
+        thPip.position.set(bw * 0.34 - idx * 0.16, bh * 0.34, 0.54);
+        uiOverlay.add(thPip);
+      }
+    });
+    if (inst.thresholdLive > 0) {
+      const barWMax = Math.min(1.3, bw * 0.88);
+      const bg = new THREE.Mesh(this.chargeBarGeo, this.chargeBgMat);
+      bg.scale.set(barWMax, 1, 1);
+      bg.position.set(0, -bh * 0.38, 0.53);
+      uiOverlay.add(bg);
+      if (fillRatio > 0) {
+        const fg = new THREE.Mesh(this.chargeBarGeo, this.chargeFillMat);
+        const barW = barWMax * fillRatio;
+        fg.scale.set(barW, 1.15, 1.2);
+        fg.position.set(-((barWMax - barW) * 0.66) / 2, -bh * 0.38, 0.55);
+        uiOverlay.add(fg);
+      }
+    }
+    pivot.add(uiOverlay);
 
     // Cracked Kindle relics carry the Phase 2 crack decal across the front face.
     if (inst.cracked) {
@@ -644,26 +753,29 @@ export class ReliquaryArt {
       const t = this.lazy('env', 'env_shop_counter');
       if (t) {
         const c = t.clone(true);
-        c.position.set(-6.0, 1.2, 2.6);
-        c.rotation.y = 0.35;
+        c.position.set(-6.2, CABINET_Y, 2.1);
+        c.rotation.y = 0.32;
         this.envGroup.add(c);
         this.shopCounter = c;
       }
     }
     if (this.shopCounter) this.shopCounter.visible = wantShop;
+    if (this.candleClock) this.candleClock.visible = !wantShop;
+    if (this.flameSprite) this.flameSprite.visible = !wantShop && enc.wicks > 0;
 
     const wantWake = this.screenMode === 'collection';
     if (wantWake && !this.wakeShelf) {
       const t = this.lazy('env', 'env_wake_shelf');
       if (t) {
         const w = t.clone(true);
-        w.position.set(6.45, 1.2, 1.6);
-        w.rotation.y = -0.3;
+        w.position.set(6.55, CABINET_Y, 1.3);
+        w.rotation.y = -0.28;
         this.envGroup.add(w);
         this.wakeShelf = w;
       }
     }
     if (this.wakeShelf) this.wakeShelf.visible = wantWake;
+    if (this.enemyAlcove) this.enemyAlcove.visible = !wantWake;
   }
 
   setScreenMode(mode: string): void {
@@ -678,10 +790,24 @@ export class ReliquaryArt {
     for (const col of enc.enemy.ward) {
       let m = this.wardMeshes.get(col);
       if (!m) {
-        m = ward.clone(true);
-        // Ward shutter spans the board column; scale height to the 10-row lattice.
-        m.position.set(artColToX(col), CABINET_Y + 6.7, 0.14);
-        this.envGroup.add(m);
+        const grp = new THREE.Group();
+        const wClone = ward.clone(true);
+        grp.add(wClone);
+        const lipClamp = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.28, 0.34), this.wardClampMat);
+        lipClamp.position.set(0, -0.15, 0.34);
+        grp.add(lipClamp);
+        const topClamp = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.30), this.wardClampMat);
+        topClamp.position.set(0, 8.15, 0.32);
+        grp.add(topClamp);
+        const railGeo = new THREE.BoxGeometry(0.06, 8.3, 0.14);
+        const leftRail = new THREE.Mesh(railGeo, this.wardRailMat);
+        leftRail.position.set(-0.46, 4.0, 0.26);
+        const rightRail = new THREE.Mesh(railGeo, this.wardRailMat);
+        rightRail.position.set(0.46, 4.0, 0.26);
+        grp.add(leftRail, rightRail);
+        grp.position.set(artColToX(col), CABINET_Y + 6.7, 0.14);
+        this.envGroup.add(grp);
+        m = grp;
         this.wardMeshes.set(col, m);
       }
       m.visible = true;
@@ -708,22 +834,25 @@ export class ReliquaryArt {
     const id = enc.enemy.def.id;
     this.ensureStatue(id);
     // Ghost fights: translucent shade effigy stands in front of the checkpoint statue.
+    const wantWake = this.screenMode === 'collection';
     if (enc.ghost) {
       if (!this.shadeEffigy) {
         const t = this.lazy('enemies', 'enemy_shade_effigy');
         if (t) {
           const e = t.clone(true);
-          e.position.set(6.45, CABINET_Y + 0.96, 0.35 + 0.62);
-          e.scale.setScalar(1.05);
+          e.position.set(6.45, CABINET_Y + 0.96, 0.72);
+          e.scale.setScalar(1.24);
           e.traverse((o) => {
             const m = o as THREE.Mesh;
             if (!m.isMesh) return;
             const mats = Array.isArray(m.material) ? m.material : [m.material];
             const cloned = mats.map((src) => {
-              const c = src.clone() as THREE.Material & { opacity: number };
+              const c = src.clone() as THREE.MeshStandardMaterial;
               c.transparent = true;
-              c.opacity = Math.min(c.opacity ?? 1, 0.62);
+              c.opacity = 0.68;
               c.depthWrite = false;
+              c.emissive = new THREE.Color('#3c7a74');
+              c.emissiveIntensity = 0.35;
               return c;
             });
             m.material = Array.isArray(m.material) ? cloned : cloned[0]!;
@@ -736,36 +865,39 @@ export class ReliquaryArt {
         const t = this.lazy('env', 'env_ghost_glass');
         if (t) {
           const gg = t.clone(true);
-          // Smoked-glass pane in front of the shelf case during ghost fights.
-          gg.position.set(0, CABINET_Y + 0.1, 0.62);
-          // Keep the shelf readable: thin the smoked glass so relics and silt stay legible through it.
+          gg.position.set(0, CABINET_Y + 0.1, 0.64);
           gg.traverse((o) => {
             const m = o as THREE.Mesh;
             if (!m.isMesh) return;
             const mats = Array.isArray(m.material) ? m.material : [m.material];
-            for (const src of mats) {
-              if (/glass/i.test(src.name ?? '')) {
-                src.transparent = true;
-                (src as THREE.MeshStandardMaterial).opacity = 0.3;
-                src.depthWrite = false;
-              }
-            }
+            const cloned = mats.map((src) => {
+              const c = src.clone() as THREE.MeshStandardMaterial;
+              if (/frame|brass|iron|trim/i.test(c.name ?? '')) return c;
+              c.transparent = true;
+              c.opacity = 0.16;
+              c.color = new THREE.Color('#6a98a8');
+              c.depthWrite = false;
+              return c;
+            });
+            m.material = Array.isArray(m.material) ? cloned : cloned[0]!;
           });
           this.envGroup.add(gg);
           this.ghostGlass = gg;
         }
       }
     }
-    if (this.shadeEffigy) this.shadeEffigy.visible = Boolean(enc.ghost);
+    if (this.shadeEffigy) this.shadeEffigy.visible = Boolean(enc.ghost) && !wantWake;
     if (this.ghostGlass) this.ghostGlass.visible = Boolean(enc.ghost);
+    if (this.alcoveRimLight) {
+      this.alcoveRimLight.color.set(enc.ghost ? '#7ad4cc' : enc.checkpointIndex === 9 ? '#ff7c4a' : '#ffb96a');
+    }
     const statue = this.enemyStatues.get(id) ?? null;
-    for (const [k, s] of this.enemyStatues) s.visible = statue !== null && k === id;
+    for (const [k, s] of this.enemyStatues) s.visible = statue !== null && k === id && !wantWake;
     this.activeEnemy = statue ? id : null;
-    // Procedural bust fallback for CP4-CP10 until Phase 2 statues land.
-    this.host.alcoveGroup.visible = statue === null;
+    this.host.alcoveGroup.visible = statue === null && !wantWake;
     if (statue) {
       const hpRatio = Math.max(0, enc.enemy.hp / Math.max(1, enc.enemy.maxHp));
-      statue.scale.setScalar(0.94 + hpRatio * 0.06);
+      statue.scale.setScalar(1.28 * (0.94 + hpRatio * 0.06));
     }
     return statue !== null;
   }
@@ -781,14 +913,44 @@ export class ReliquaryArt {
   syncCandle(enc: Encounter): boolean {
     if (!this.ready || !this.candleClock) return false;
     const ratio = Math.max(0.08, enc.wicks / Math.max(1, enc.wicksMax));
-    // Wick tip sits at y_local 5.90 when full; the flame descends as wicks burn.
-    const tipY = CABINET_Y + 1.35 + (5.9 - 1.35) * ratio;
+    if (this.candleWaxNode) {
+      this.candleWaxNode.scale.y = ratio;
+    }
+    const tipY = CABINET_Y + 1.18 + (5.9 - 1.18) * ratio;
     if (this.flameSprite) {
       this.flameSprite.position.y = tipY + 0.3;
-      this.flameSprite.visible = enc.wicks > 0;
+      this.flameSprite.visible = enc.wicks > 0 && this.screenMode !== 'shop';
     }
     this.host.candleLight.position.set(-6.0, tipY + 0.5, 2.4);
     return true;
+  }
+
+  applyPalette(palette: PaletteDef): void {
+    const accent = new THREE.Color(palette.tiles[Tile.WAX] ?? '#c89b4b');
+    const trimTint = new THREE.Color('#ffffff').lerp(accent, 0.28);
+    const applyTo = (obj: THREE.Object3D | null) => {
+      if (!obj) return;
+      obj.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          const sm = mat as THREE.MeshStandardMaterial & { __baseColor?: THREE.Color };
+          if (!sm.isMeshStandardMaterial) continue;
+          if (!sm.__baseColor) sm.__baseColor = sm.color.clone();
+          sm.color.copy(sm.__baseColor).multiply(trimTint);
+        }
+      });
+    };
+    applyTo(this.cabinetFrame);
+    applyTo(this.shelfCase);
+    for (let idx = 0; idx < TILE_COUNT; idx++) {
+      const hex = palette.tiles[idx as TileType];
+      if (hex && this.pipMats[idx]) {
+        this.pipMats[idx]!.color.set(hex);
+        this.pipMats[idx]!.emissive.set(hex);
+      }
+    }
   }
 
   makeMote(tile: TileType): THREE.Object3D | null {
