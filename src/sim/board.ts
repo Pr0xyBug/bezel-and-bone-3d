@@ -27,6 +27,23 @@ export interface BoardResolveResult {
   readonly wax5Matches: number;
 }
 
+export interface BoardSnapshot {
+  cells: number[];
+  heights: number[];
+  queue: number[][];
+  queueLength: number;
+  weights: number[];
+  thirsted: number[];
+  mercyP: number;
+  mutedColumns: number[];
+  opExtraRows: number[];
+  anchorEnabled: boolean;
+  cascadeCap: number;
+  reshuffles: number;
+  bags: number[][];
+  bagCursor: number[];
+}
+
 export class Board {
   cells: Int8Array;
   heights: Uint8Array;
@@ -434,5 +451,46 @@ export class Board {
     out.bags = this.bags.map((b) => [...b]);
     out.bagCursor.set(this.bagCursor);
     return out;
+  }
+
+  /** BB-G28: JSON-safe snapshot of every board field, including the private refill bags. */
+  snapshot(): BoardSnapshot {
+    return {
+      cells: Array.from(this.cells),
+      heights: Array.from(this.heights),
+      queue: this.queue.map((q) => [...q]),
+      queueLength: this.queueLength,
+      weights: Array.from(this.weights),
+      thirsted: Array.from(this.thirsted),
+      mercyP: this.mercyP,
+      mutedColumns: Array.from(this.mutedColumns),
+      opExtraRows: Array.from(this.opExtraRows),
+      anchorEnabled: this.anchorEnabled,
+      cascadeCap: this.cascadeCap,
+      reshuffles: this.reshuffles,
+      bags: this.bags.map((b) => [...b]),
+      bagCursor: Array.from(this.bagCursor),
+    };
+  }
+
+  restoreSnapshot(s: BoardSnapshot): void {
+    const copy = (dst: Int8Array | Uint8Array | Int32Array, src: readonly number[] | undefined): void => {
+      if (!Array.isArray(src)) return;
+      for (let i = 0; i < Math.min(dst.length, src.length); i++) dst[i] = src[i]!;
+    };
+    copy(this.cells, s.cells);
+    copy(this.heights, s.heights);
+    copy(this.weights, s.weights);
+    copy(this.thirsted, s.thirsted);
+    copy(this.mutedColumns, s.mutedColumns);
+    copy(this.opExtraRows, s.opExtraRows);
+    copy(this.bagCursor, s.bagCursor);
+    if (Array.isArray(s.queue)) this.queue = s.queue.map((q) => [...q] as TileType[]);
+    if (Array.isArray(s.bags)) this.bags = s.bags.map((b) => [...b] as TileType[]);
+    if (typeof s.queueLength === 'number') this.queueLength = s.queueLength;
+    if (typeof s.mercyP === 'number') this.mercyP = s.mercyP;
+    if (typeof s.anchorEnabled === 'boolean') this.anchorEnabled = s.anchorEnabled;
+    if (typeof s.cascadeCap === 'number') this.cascadeCap = s.cascadeCap;
+    if (typeof s.reshuffles === 'number') this.reshuffles = s.reshuffles;
   }
 }

@@ -171,6 +171,15 @@ export class Shelf {
     return this.nextUid++;
   }
 
+  /** BB-G28: preserve uid allocation across save/resume. */
+  getNextUid(): number {
+    return this.nextUid;
+  }
+
+  setNextUid(v: number): void {
+    if (Number.isFinite(v) && v > 0) this.nextUid = Math.floor(v);
+  }
+
   beginTurn(): void {
     this.siltAtTurnStart.set(this.silt);
     for (const r of this.relics) {
@@ -186,6 +195,16 @@ export class Shelf {
       }
     }
     this.resolveReagents();
+  }
+
+  /** BB-G28: rebuild the occupancy index without re-deriving reagent modes (used by save restore). */
+  reindexOccupancyOnly(): void {
+    this.occupancy.clear();
+    for (let i = 0; i < this.relics.length; i++) {
+      for (const c of this.relics[i]!.footprintLive) {
+        this.occupancy.set(c.x + ',' + c.y, i);
+      }
+    }
   }
 
   relicAt(col: number, row: number): RelicInstance | null {

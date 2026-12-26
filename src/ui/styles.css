@@ -2087,7 +2087,9 @@ button, input, select {
   .options-return-confirm { padding: 6px 10px; gap: 5px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
-  .options-card .options-body { padding: 6px 14px; gap: 5px; }
-  .options-return-row { padding-top: 8px; }
-  .options-return-confirm { padding: 8px 10px; gap: 6px; }
+  /* BB-A25: tighten Options vertically so the Return to Title confirmation (incl. its bottom border) fits without clipping */
+  .options-card .modal-head { margin-bottom: 4px; }
+  .options-card .options-body { padding: 3px 14px; gap: 4px; }
+  .options-return-row { padding-top: 4px; }
+  .options-return-confirm { padding: 5px 10px; gap: 4px; }
 }

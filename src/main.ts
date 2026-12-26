@@ -210,12 +210,19 @@ async function boot(): Promise<void> {
       if (!loaded) return;
       audio.playCue('ui_confirm');
       run = loaded;
-      screen = 'battle';
+      // BB-G28: resume on the exact screen the run was saved on (Tithe Shop or mid-battle).
+      const resumeInShop = run.resumeScreen === 'shop' && run.shop !== null;
+      screen = resumeInShop ? 'shop' : 'battle';
       selectedTile = null;
       selectedRelicUid = null;
       preview = null;
       // BB-G07: Stop Title music and enter proper combat/ghost/daily audio mode on resume
       audio.setDailyMode(run.mode === 'daily');
+      if (resumeInShop) {
+        audio.setMusicMode('shop');
+        sync();
+        return;
+      }
       audio.setMusicMode(run.encounter.ghost ? 'ghost' : 'combat');
       audio.setCombatIntensity(run.encounter.enemy.hp / Math.max(1, run.encounter.enemy.maxHp));
       sync();
@@ -227,6 +234,10 @@ async function boot(): Promise<void> {
     },
     openTitle() {
       audio.playCue('ui_back');
+      // BB-G28: flush the latest battle/shop state (and which screen) right before returning to Title.
+      if (screen === 'battle' || screen === 'shop') {
+        saveRunSummary(run, run.shop ? 'shop' : 'battle');
+      }
       screen = 'title';
       preview = null;
       selectedTile = null;

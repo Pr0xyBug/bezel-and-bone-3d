@@ -10,8 +10,19 @@ import {
   type RelicDef,
 } from '../content/types';
 import { Encounter } from './encounter';
-import { RngStreams } from './rng';
+import { RngStreams, type RngSnapshot } from './rng';
 import { Shelf } from './shelf';
+import {
+  cloneShopState,
+  restoreEncounter,
+  restoreShelf,
+  sanitizeShopState,
+  snapshotEncounter,
+  snapshotShelf,
+  type EncounterSnapshot,
+  type ResumeScreen,
+  type ShelfSnapshot,
+} from './save';
 
 export type GameMode = 'standard' | 'daily' | 'endless';
 
@@ -57,6 +68,10 @@ export class RunController {
   pendingReagent: ReagentDef | null = null;
   runOver = false;
   runWon = false;
+  /** BB-G28: which screen the run was last saved on, so Continue Saved Run resumes there. */
+  resumeScreen: ResumeScreen = 'battle';
+  /** BB-G28: checkpoints whose Tithe reward has already been paid (a cleared checkpoint never pays twice). */
+  paidCheckpoints: number[] = [];
 
   constructor(opts?: {
     mode?: GameMode;
@@ -118,6 +133,13 @@ export class RunController {
 
   completeCheckpoint(): void {
     if (!this.encounter.won) return;
+    // BB-G28: this checkpoint's Tithe was already paid (e.g. resumed in the shop, or re-entered) — never pay twice.
+    if (this.paidCheckpoints.includes(this.checkpointIndex)) {
+      if (!this.shop && !(this.mode !== 'endless' && this.checkpointIndex >= SIM.CHECKPOINTS - 1)) {
+        this.shop = this.rollShop(this.checkpointIndex);
+      }
+      return;
+    }
     if (this.mode !== 'endless' && this.checkpointIndex >= SIM.CHECKPOINTS - 1) {
       this.runOver = true;
       this.runWon = true;
@@ -128,6 +150,7 @@ export class RunController {
     const overkill = Math.min(SIM.OVERKILL_TITHE_CAP, this.encounter.wicks * SIM.OVERKILL_TITHE_PER_WICK);
     const ghostBonus = this.encounter.ghost ? SIM.GHOST_CLEAR_TITHE : 0;
     this.tithe += baseTithe + overkill + ghostBonus;
+    this.paidCheckpoints.push(this.checkpointIndex);
     this.shop = this.rollShop(this.checkpointIndex);
   }
 
@@ -395,9 +418,30 @@ export function recordCollectionProgress(col: CollectionProgress, run: RunContro
   return col;
 }
 
-export function saveRunSummary(run: RunController): void {
+export const SAVE_VERSION = 2;
+
+interface SavePayloadV2 {
+  version: number;
+  screen: ResumeScreen;
+  mode: GameMode; seed: number; vigil: number; kitId: string; expandedRules: boolean;
+  checkpointIndex: number; tithe: number; shelfRows: number;
+  relics: { id: string; x: number; y: number; rot: number }[];
+  reagents?: { id: string; x: number; y: number; fused?: boolean }[];
+  paidCheckpoints?: number[];
+  runRng?: RngSnapshot & { cosmeticState?: number };
+  shelfState?: ShelfSnapshot;
+  shop?: ShopState | null;
+  encounter?: EncounterSnapshot | null;
+}
+
+export function saveRunSummary(run: RunController, screen?: ResumeScreen): void {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
+    if (screen) run.resumeScreen = screen;
+    // The shop being open is authoritative: a run saved with a shop always resumes in the shop.
+    const resumeScreen: ResumeScreen = run.shop ? 'shop' : run.resumeScreen === 'shop' ? 'battle' : run.resumeScreen;
+    const payload: SavePayloadV2 = {
+      version: SAVE_VERSION,
+      screen: resumeScreen,
       mode: run.mode,
       seed: run.seed,
       vigil: run.vigil,
@@ -408,7 +452,13 @@ export function saveRunSummary(run: RunController): void {
       shelfRows: run.shelf.rows,
       relics: run.shelf.relics.map((r) => ({ id: r.def.id, x: r.origin.x, y: r.origin.y, rot: r.rotation })),
       reagents: run.shelf.reagents.map((rg) => ({ id: rg.def.id, x: rg.cell.x, y: rg.cell.y, fused: rg.fused })),
-    }));
+      paidCheckpoints: [...run.paidCheckpoints],
+      runRng: { ...run.rng.snapshot(), cosmeticState: run.rng.cosmetic.state },
+      shelfState: snapshotShelf(run.shelf),
+      shop: run.shop ? cloneShopState(run.shop) : null,
+      encounter: snapshotEncounter(run.encounter),
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
   } catch { /* ignore */ }
 }
 
@@ -424,12 +474,13 @@ export function loadSavedRun(): RunController | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const data = JSON.parse(raw) as {
+    const data = JSON.parse(raw) as Partial<SavePayloadV2> & {
       mode: GameMode; seed: number; vigil: number; kitId: string; expandedRules: boolean;
       checkpointIndex: number; tithe: number; shelfRows: number;
       relics: { id: string; x: number; y: number; rot: number }[];
       reagents?: { id: string; x: number; y: number; fused?: boolean }[];
     };
+    if (!data || typeof data !== 'object' || !Array.isArray(data.relics)) return null;
     const run = new RunController({
       mode: data.mode,
       seed: data.seed,
@@ -458,6 +509,47 @@ export function loadSavedRun(): RunController | null {
       endlessScale,
     });
     run.encounter.start();
+
+    // Legacy (v1) saves stop here: fresh encounter at the saved checkpoint, battle screen.
+    if (data.version !== SAVE_VERSION) return run;
+
+    if (Array.isArray(data.paidCheckpoints)) {
+      run.paidCheckpoints = data.paidCheckpoints.filter((n) => typeof n === 'number');
+    }
+    if (data.runRng && typeof data.runRng.runSeed === 'number') {
+      try {
+        run.rng.restore(data.runRng);
+        if (typeof data.runRng.cosmeticState === 'number') run.rng.cosmetic.state = data.runRng.cosmeticState >>> 0;
+      } catch { /* keep fresh streams */ }
+    }
+
+    const shop = sanitizeShopState(data.shop);
+    if (data.screen === 'shop' && shop) {
+      // Resume directly in the exact Tithe Shop: shelf as left in the shop, identical offers & counters.
+      if (data.shelfState) restoreShelf(run.shelf, data.shelfState);
+      run.shop = shop;
+      run.resumeScreen = 'shop';
+      if (!run.paidCheckpoints.includes(run.checkpointIndex)) run.paidCheckpoints.push(run.checkpointIndex);
+      // Keep the cleared encounter behind the shop consistent if it was saved.
+      if (data.encounter) {
+        try { restoreEncounter(run.encounter, data.encounter); } catch { /* ignore */ }
+        run.encounter.shelf = run.shelf;
+      }
+      return run;
+    }
+
+    // Only trust the encounter snapshot if it belongs to the saved checkpoint (guards inconsistent/legacy data).
+    const snapshotMatchesCheckpoint =
+      !!data.encounter && data.encounter.checkpointIndex === Math.min(run.checkpointIndex, SIM.CHECKPOINTS - 1);
+    if (data.encounter && snapshotMatchesCheckpoint && !data.encounter.finished) {
+      try {
+        if (restoreEncounter(run.encounter, data.encounter)) {
+          run.shelf = run.encounter.shelf;
+        }
+      } catch { /* fall back to the fresh encounter */ }
+    }
+    run.shop = null;
+    run.resumeScreen = 'battle';
     return run;
   } catch {
     return null;

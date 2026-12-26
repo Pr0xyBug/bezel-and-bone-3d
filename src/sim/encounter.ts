@@ -1112,6 +1112,15 @@ export class Encounter {
     return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
   }
 
+  /** BB-G28: save/resume access to the private last-cascade depth (read by CASCADE_DEPTH ops). */
+  getLastCascadeDepth(): number {
+    return this.lastCascadeDepth;
+  }
+
+  setLastCascadeDepth(v: number): void {
+    if (Number.isFinite(v)) this.lastCascadeDepth = v;
+  }
+
   clone(): Encounter {
     const out = Object.create(Encounter.prototype) as Encounter;
     out.checkpointIndex = this.checkpointIndex;
