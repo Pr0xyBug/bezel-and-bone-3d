@@ -15,6 +15,7 @@ import {
   recordCollectionProgress,
   saveCollection,
   saveRunSummary,
+  clearSavedRun,
   type FallPreview,
   type GameMode,
 } from './sim';
@@ -165,7 +166,15 @@ async function boot(): Promise<void> {
     });
     selectedTile = null;
     preview = null;
-    saveRunSummary(run);
+    if (run.encounter.finished && !run.encounter.won) {
+      // BB-G29: a lost run is over — clear the active save so it cannot be retried via Continue.
+      clearSavedRun();
+    } else if (run.encounter.finished && run.encounter.won) {
+      // BB-G29: persist the Victory Summary so Continue reopens it instead of restarting the won fight.
+      saveRunSummary(run, 'summary');
+    } else {
+      saveRunSummary(run, 'battle');
+    }
 
     if (run.encounter.finished) {
       if (run.encounter.won) {
@@ -179,6 +188,22 @@ async function boot(): Promise<void> {
     }
     sync();
     return true;
+  }
+
+  /** BB-G29/BB-G30: save battle, shop, or victory summary; never keep a defeated run. */
+  function flushActiveRunSave(): void {
+    if (screen === 'summary') {
+      if (run.encounter.finished && !run.encounter.won) clearSavedRun();
+      else if (run.encounter.won) saveRunSummary(run, 'summary');
+      return;
+    }
+    if (screen === 'battle' || screen === 'shop') {
+      if (screen === 'battle' && run.encounter.finished && !run.encounter.won) {
+        clearSavedRun();
+        return;
+      }
+      saveRunSummary(run, screen === 'shop' || run.shop ? 'shop' : 'battle');
+    }
   }
 
   const actions: UiActions = {
@@ -212,7 +237,9 @@ async function boot(): Promise<void> {
       run = loaded;
       // BB-G28: resume on the exact screen the run was saved on (Tithe Shop or mid-battle).
       const resumeInShop = run.resumeScreen === 'shop' && run.shop !== null;
-      screen = resumeInShop ? 'shop' : 'battle';
+      // BB-G29: a saved Victory Summary reopens on the summary screen.
+      const resumeInSummary = !resumeInShop && run.resumeScreen === 'summary' && run.encounter.finished && run.encounter.won;
+      screen = resumeInShop ? 'shop' : resumeInSummary ? 'summary' : 'battle';
       selectedTile = null;
       selectedRelicUid = null;
       preview = null;
@@ -220,6 +247,10 @@ async function boot(): Promise<void> {
       audio.setDailyMode(run.mode === 'daily');
       if (resumeInShop) {
         audio.setMusicMode('shop');
+        sync();
+        return;
+      }
+      if (resumeInSummary) {
         sync();
         return;
       }
@@ -235,8 +266,8 @@ async function boot(): Promise<void> {
     openTitle() {
       audio.playCue('ui_back');
       // BB-G28: flush the latest battle/shop state (and which screen) right before returning to Title.
-      if (screen === 'battle' || screen === 'shop') {
-        saveRunSummary(run, run.shop ? 'shop' : 'battle');
+      if (screen === 'battle' || screen === 'shop' || screen === 'summary') {
+        flushActiveRunSave();
       }
       screen = 'title';
       preview = null;
@@ -397,6 +428,8 @@ async function boot(): Promise<void> {
     toggleOfferLock(kind, slot) {
       if (run.toggleOfferLock(kind, slot)) {
         audio.playCue('ui_click');
+        // BB-G30: persist lock/unlock immediately so a reload keeps it.
+        saveRunSummary(run);
         sync();
       }
     },
@@ -649,6 +682,7 @@ async function boot(): Promise<void> {
     showDefeat: () => {
       run.encounter.won = false;
       run.encounter.finished = true;
+      clearSavedRun(); // BB-G29
       screen = 'summary';
       sync();
     },
@@ -661,6 +695,13 @@ async function boot(): Promise<void> {
       sync();
     },
   };
+
+  // BB-G30: flush the active run when the page is hidden or unloaded (reload, tab switch, mobile discard).
+  const flushOnHide = (): void => flushActiveRunSave();
+  window.addEventListener('pagehide', flushOnHide);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushOnHide();
+  });
 
   sync();
 }

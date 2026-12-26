@@ -432,13 +432,23 @@ interface SavePayloadV2 {
   shelfState?: ShelfSnapshot;
   shop?: ShopState | null;
   encounter?: EncounterSnapshot | null;
+  runOver?: boolean;
+  runWon?: boolean;
 }
 
 export function saveRunSummary(run: RunController, screen?: ResumeScreen): void {
   try {
     if (screen) run.resumeScreen = screen;
     // The shop being open is authoritative: a run saved with a shop always resumes in the shop.
-    const resumeScreen: ResumeScreen = run.shop ? 'shop' : run.resumeScreen === 'shop' ? 'battle' : run.resumeScreen;
+    let resumeScreen: ResumeScreen = run.shop ? 'shop' : run.resumeScreen === 'shop' ? 'battle' : run.resumeScreen;
+    // BB-G29: a lost run is never continuable — drop the active save so there is no free retry.
+    if (!run.shop && run.encounter.finished && !run.encounter.won) {
+      try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+      return;
+    }
+    // BB-G29: a won fight that has not entered the Tithe Shop resumes on the Victory Summary.
+    if (!run.shop && run.encounter.finished && run.encounter.won && resumeScreen !== 'summary') resumeScreen = 'summary';
+    if (resumeScreen === 'summary' && !(run.encounter.finished && run.encounter.won)) resumeScreen = 'battle';
     const payload: SavePayloadV2 = {
       version: SAVE_VERSION,
       screen: resumeScreen,
@@ -457,8 +467,17 @@ export function saveRunSummary(run: RunController, screen?: ResumeScreen): void 
       shelfState: snapshotShelf(run.shelf),
       shop: run.shop ? cloneShopState(run.shop) : null,
       encounter: snapshotEncounter(run.encounter),
+      runOver: run.runOver,
+      runWon: run.runWon,
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+  } catch { /* ignore */ }
+}
+
+/** BB-G29: remove the active run save (used when a run is lost). */
+export function clearSavedRun(): void {
+  try {
+    localStorage.removeItem(SAVE_KEY);
   } catch { /* ignore */ }
 }
 
@@ -541,10 +560,29 @@ export function loadSavedRun(): RunController | null {
     // Only trust the encounter snapshot if it belongs to the saved checkpoint (guards inconsistent/legacy data).
     const snapshotMatchesCheckpoint =
       !!data.encounter && data.encounter.checkpointIndex === Math.min(run.checkpointIndex, SIM.CHECKPOINTS - 1);
+    if (data.encounter && snapshotMatchesCheckpoint && data.encounter.finished && !data.encounter.won) {
+      // BB-G29: a lost run cannot be continued or retried.
+      clearSavedRun();
+      return null;
+    }
     if (data.encounter && snapshotMatchesCheckpoint && !data.encounter.finished) {
       try {
         if (restoreEncounter(run.encounter, data.encounter)) {
           run.shelf = run.encounter.shelf;
+        }
+      } catch { /* fall back to the fresh encounter */ }
+    } else if (data.encounter && snapshotMatchesCheckpoint && data.encounter.finished && data.encounter.won) {
+      // BB-G29: restore the exact won encounter so the Victory Summary shows the real result.
+      try {
+        if (restoreEncounter(run.encounter, data.encounter)) {
+          run.shelf = run.encounter.shelf;
+          run.encounter.finished = true;
+          run.encounter.won = true;
+          run.resumeScreen = 'summary';
+          run.runOver = Boolean(data.runOver);
+          run.runWon = Boolean(data.runWon);
+          run.shop = null;
+          return run;
         }
       } catch { /* fall back to the fresh encounter */ }
     }

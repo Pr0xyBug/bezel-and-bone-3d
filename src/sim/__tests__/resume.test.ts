@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RunController, loadSavedRun, saveRunSummary } from '../run';
+import { RunController, hasSavedRun, loadSavedRun, saveRunSummary } from '../run';
 import { snapshotEncounter } from '../save';
 
 const SAVE_KEY = 'bezel_bone_3d_save_v1';
@@ -173,6 +173,147 @@ describe('BB-G28: exact Continue Saved Run resume (Tithe Shop + mid-battle)', ()
       expect(loaded.encounter.turn).toBe(0);
       store.set(SAVE_KEY, '{not json');
       expect(loadSavedRun()).toBeNull();
+    });
+  });
+});
+
+describe('BB-G29: Victory Summary resume + defeat clears save', () => {
+  it('victory summary save reloads onto the summary with exact victory state; Enter Tithe Shop pays once', () => {
+    withStorage((store) => {
+      const run = new RunController({ mode: 'standard', seed: 31337, kitId: 'acolyte' });
+      playTurns(run, 3);
+      winFight(run);
+      run.encounter.wicks = 5;
+      saveRunSummary(run, 'summary');
+      const saved = JSON.parse(store.get(SAVE_KEY)!) as { screen: string; encounter: { finished: boolean; won: boolean } };
+      expect(saved.screen).toBe('summary');
+      expect(saved.encounter.finished).toBe(true);
+      expect(saved.encounter.won).toBe(true);
+
+      const loaded = loadSavedRun()!;
+      expect(loaded).not.toBeNull();
+      expect(loaded.resumeScreen).toBe('summary');
+      expect(loaded.shop).toBeNull();
+      expect(loaded.encounter.finished).toBe(true);
+      expect(loaded.encounter.won).toBe(true);
+      expect(loaded.encounter.turn).toBe(run.encounter.turn);
+      expect(loaded.encounter.wicks).toBe(5);
+      expect(loaded.encounter.enemy.hp).toBe(run.encounter.enemy.hp);
+      expect(loaded.encounter.damageTotal).toBe(run.encounter.damageTotal);
+      expect(loaded.checkpointIndex).toBe(0);
+      expect(loaded.tithe).toBe(run.tithe);
+      expect(loaded.runOver).toBe(false);
+
+      // Summary -> Return to Title -> Continue again still lands on the summary.
+      saveRunSummary(loaded);
+      const again = loadSavedRun()!;
+      expect(again.resumeScreen).toBe('summary');
+
+      // Proceed to Tithe Shop pays the checkpoint Tithe exactly once.
+      again.completeCheckpoint();
+      expect(again.shop).not.toBeNull();
+      const paid = again.tithe;
+      expect(paid).toBeGreaterThan(0);
+      expect(again.paidCheckpoints).toContain(0);
+      saveRunSummary(again, 'shop');
+      const shopLoaded = loadSavedRun()!;
+      expect(shopLoaded.resumeScreen).toBe('shop');
+      shopLoaded.completeCheckpoint();
+      expect(shopLoaded.tithe).toBe(paid);
+    });
+  });
+
+  it('a fb1c8de-era save of a won fight (screen battle, finished + won) reopens the Victory Summary', () => {
+    withStorage((store) => {
+      const run = new RunController({ mode: 'standard', seed: 4242, kitId: 'acolyte' });
+      playTurns(run, 2);
+      winFight(run);
+      saveRunSummary(run, 'summary');
+      const pre = JSON.parse(store.get(SAVE_KEY)!) as Record<string, unknown>;
+      pre.screen = 'battle';
+      store.set(SAVE_KEY, JSON.stringify(pre));
+      const loaded = loadSavedRun()!;
+      expect(loaded.resumeScreen).toBe('summary');
+      expect(loaded.encounter.won).toBe(true);
+      expect(loaded.encounter.turn).toBe(run.encounter.turn);
+    });
+  });
+
+  it('final-checkpoint victory keeps runOver so the summary does not offer the shop again', () => {
+    withStorage(() => {
+      const run = new RunController({ mode: 'standard', seed: 99, kitId: 'acolyte' });
+      run.checkpointIndex = 8;
+      run.proceedToNextCheckpoint();
+      expect(run.checkpointIndex).toBe(9);
+      winFight(run);
+      run.completeCheckpoint();
+      expect(run.runOver).toBe(true);
+      saveRunSummary(run, 'summary');
+      const loaded = loadSavedRun()!;
+      expect(loaded.resumeScreen).toBe('summary');
+      expect(loaded.runOver).toBe(true);
+      expect(loaded.runWon).toBe(true);
+    });
+  });
+
+  it('defeat clears the active run save so no free retry is possible', () => {
+    withStorage((store) => {
+      const run = new RunController({ mode: 'standard', seed: 5150, kitId: 'acolyte' });
+      playTurns(run, 2);
+      saveRunSummary(run, 'battle');
+      expect(hasSavedRun()).toBe(true);
+      run.encounter.finished = true;
+      run.encounter.won = false;
+      run.encounter.wicks = 0;
+      saveRunSummary(run, 'summary');
+      expect(store.has(SAVE_KEY)).toBe(false);
+      expect(hasSavedRun()).toBe(false);
+      expect(loadSavedRun()).toBeNull();
+
+      // Older save written while lost (finished, not won) is discarded on load and removed.
+      store.set(SAVE_KEY, JSON.stringify({
+        version: 2, screen: 'battle', mode: 'standard', seed: 5150, vigil: 1, kitId: 'acolyte', expandedRules: false,
+        checkpointIndex: 0, tithe: 0, shelfRows: 3,
+        relics: run.shelf.relics.map((r) => ({ id: r.def.id, x: r.origin.x, y: r.origin.y, rot: r.rotation })),
+        encounter: { ...snapshotEncounter(run.encounter), finished: true, won: false },
+      }));
+      expect(loadSavedRun()).toBeNull();
+      expect(store.has(SAVE_KEY)).toBe(false);
+    });
+  });
+});
+
+describe('BB-G30: locked shop offers persist across save/load', () => {
+  it('locking and unlocking an offer survives save/load', () => {
+    withStorage(() => {
+      const run = new RunController({ mode: 'standard', seed: 8080, kitId: 'acolyte' });
+      winFight(run);
+      run.completeCheckpoint();
+      expect(run.shop).not.toBeNull();
+      expect(run.toggleOfferLock('relic', 1)).toBe(true);
+      saveRunSummary(run); // what main.ts toggleOfferLock now does
+      let loaded = loadSavedRun()!;
+      expect(loaded.resumeScreen).toBe('shop');
+      expect(loaded.shop!.relicOffers[1]!.locked).toBe(true);
+      expect(JSON.stringify(loaded.shop)).toBe(JSON.stringify(run.shop));
+
+      expect(loaded.toggleOfferLock('relic', 1)).toBe(true);
+      saveRunSummary(loaded);
+      loaded = loadSavedRun()!;
+      expect(loaded.shop!.relicOffers[1]!.locked).toBe(false);
+
+      // Locked offer survives a reroll after reload.
+      loaded.toggleOfferLock('reagent', 0);
+      loaded.tithe += 10;
+      saveRunSummary(loaded);
+      const lockedId = loaded.shop!.reagentOffers[0]!.id;
+      const re = loadSavedRun()!;
+      expect(re.shop!.reagentOffers[0]!.locked).toBe(true);
+      re.rerollShop();
+      saveRunSummary(re);
+      const after = loadSavedRun()!;
+      expect(after.shop!.reagentOffers[0]!.locked).toBe(true);
+      expect(after.shop!.reagentOffers[0]!.id).toBe(lockedId);
     });
   });
 });

@@ -7,7 +7,7 @@ import type { RngSnapshot } from './rng';
 import type { ReagentInstance, RelicInstance } from './shelf';
 import type { ShopState } from './run';
 
-export type ResumeScreen = 'battle' | 'shop';
+export type ResumeScreen = 'battle' | 'shop' | 'summary';
 
 interface RelicSnap {
   uid: number;
