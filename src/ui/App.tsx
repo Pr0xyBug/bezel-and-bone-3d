@@ -210,6 +210,17 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
   }, [shopPick]);
   const [hoverCell, setHoverCell] = useState<{ x: number; y: number } | null>(null);
   const [guideDismissed, setGuideDismissed] = useState(false);
+  // Eric UX: Return to Title lives inside Options and always asks for confirmation first.
+  const [confirmReturnTitle, setConfirmReturnTitle] = useState(false);
+  const cancelReturnRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Reset the confirmation whenever Options closes or reopens.
+    setConfirmReturnTitle(false);
+  }, [state.showOptions, state.screen]);
+  useEffect(() => {
+    if (confirmReturnTitle) cancelReturnRef.current?.focus();
+  }, [confirmReturnTitle]);
+  const inActiveRun = state.screen === 'battle' || state.screen === 'shop';
 
   const { enc, run, preview } = state;
   const selectedRelic: RelicInstance | null =
@@ -466,7 +477,6 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <span class="stat-chip" title={KEYWORD_TIPS.fervour}>Fervour ×{enc.fervour.toFixed(2)}</span>
                 <button class="btn btn-sm" onClick={actions.toggleGuide} title="How to Play / Circuit Guide">?</button>
                 <button class="btn btn-sm" onClick={actions.resetCamera} title="Reset 3D Camera">Cam</button>
-                <button class="btn btn-sm" onClick={actions.openTitle}>Title</button>
                 <button class="btn btn-sm btn-options-hud" data-testid="btn-battle-options" onClick={actions.toggleOptions} title="Options & Audio" aria-label="Options & Audio">⚙</button>
               </div>
             </div>
@@ -625,6 +635,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
             <div class="modal-head">
               <div class="modal-title-block">
                 <div class="modal-title">THE TITHE SHOP</div>
+                <button class="btn btn-sm btn-options-hud btn-shop-options btn-shop-options-inline" data-testid="btn-shop-options-inline" onClick={actions.toggleOptions} title="Options & Audio" aria-label="Options & Audio">⚙</button>
                 <div class="modal-subtitle">
                   Fight {run.checkpointIndex + 1} Cleared · Shelf {run.shelf.rows}/6 Rows · Buy a relic or reagent, then click a slot on the grid to place it (R to rotate)
                 </div>
@@ -653,6 +664,7 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <button class="btn btn-primary nowrap shop-next-desktop" data-testid="btn-next-cp" onClick={actions.proceedNextCheckpoint}>
                   Next Checkpoint →
                 </button>
+                <button class="btn btn-sm btn-options-hud btn-shop-options" data-testid="btn-shop-options" onClick={actions.toggleOptions} title="Options & Audio" aria-label="Options & Audio">⚙</button>
               </div>
             </div>
 
@@ -1146,6 +1158,42 @@ export function App({ state, actions }: { state: UiState; actions: UiActions }) 
                 <span>First-Time Guided Tour</span>
                 <button class="btn btn-sm" onClick={actions.replayOnboarding}>Replay Tour</button>
               </div>
+              {inActiveRun && !confirmReturnTitle && (
+                <div class="option-row options-return-row">
+                  <span>Leave this run</span>
+                  <button class="btn btn-sm" data-testid="btn-options-return-title" onClick={() => setConfirmReturnTitle(true)}>
+                    Return to Title
+                  </button>
+                </div>
+              )}
+              {inActiveRun && confirmReturnTitle && (
+                <div class="options-return-confirm" data-testid="return-title-confirm" role="alertdialog" aria-labelledby="return-title-confirm-text">
+                  <p id="return-title-confirm-text" class="options-return-confirm-text">
+                    Return to Title? Your run is saved and you can continue from the title screen.
+                  </p>
+                  <div class="options-return-confirm-actions">
+                    <button
+                      class="btn btn-sm btn-safe-default"
+                      data-testid="btn-return-title-cancel"
+                      ref={cancelReturnRef}
+                      onClick={() => setConfirmReturnTitle(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      class="btn btn-sm btn-danger"
+                      data-testid="btn-return-title-confirm"
+                      onClick={() => {
+                        setConfirmReturnTitle(false);
+                        actions.toggleOptions();
+                        actions.openTitle();
+                      }}
+                    >
+                      Return to Title
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

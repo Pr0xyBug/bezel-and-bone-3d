@@ -2016,3 +2016,78 @@ button, input, select {
   .shop-layout:has(.pick-banner) .shop-offers-col .offer-foot { padding-top: 3px; }
   .shop-layout:has(.pick-banner) .shop-offers-col > .setup-label { margin-bottom: 3px; }
 }
+
+/* ==========================================================================
+   Eric UX: bare Title button removed from battle HUD; Return to Title lives in
+   Options (active run only) behind an explicit confirmation.
+   ========================================================================== */
+.btn-shop-options {
+  flex: 0 0 auto;
+}
+/* Landscape shop: keep the actions row (incl. the Options gear) on one line so header height is unchanged */
+.btn-shop-options-inline { display: none !important; }
+@media (max-height: 500px) and (orientation: landscape) {
+  .shop-card .modal-actions-row { gap: 5px; flex-wrap: nowrap; }
+  .shop-card .modal-actions-row > .btn { padding-left: 6px !important; padding-right: 6px !important; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .shop-card .modal-actions-row .btn-shop-options { padding-top: 1px !important; padding-bottom: 1px !important; }
+}
+.options-return-row {
+  border-top: 1px solid var(--brass-dim);
+  padding-top: 12px;
+}
+.options-return-confirm {
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: rgba(60, 18, 14, 0.55);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.options-return-confirm-text {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f6e3c8;
+  text-transform: none;
+}
+.options-return-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn-safe-default {
+  border-color: #f0ca78 !important;
+  color: #ffe7b0;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(240, 202, 120, 0.45);
+}
+.btn-danger {
+  color: #ffb3ad !important;
+  border-color: var(--danger) !important;
+  background: linear-gradient(180deg, rgba(140, 36, 28, 0.85) 0%, rgba(84, 20, 16, 0.9) 100%) !important;
+  font-weight: 700;
+}
+.btn-danger:hover:not(:disabled) {
+  color: #ffe0dc !important;
+  background: linear-gradient(180deg, rgba(176, 48, 38, 0.9) 0%, rgba(110, 26, 20, 0.95) 100%) !important;
+}
+/* Options card must fit short landscape viewports with the confirmation open (header + Close stay visible) */
+.options-card { max-height: calc(100dvh - 12px) !important; }
+.options-body { overflow-y: auto; min-height: 0; }
+@media (max-height: 500px) {
+  .options-card { padding-top: 6px !important; padding-bottom: 6px !important; }
+  .options-card .modal-head { padding-bottom: 4px; }
+  .options-card .options-body { padding: 6px 14px; gap: 5px; }
+  .options-return-row { padding-top: 5px; }
+  .options-return-confirm { padding: 6px 10px; gap: 5px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .options-card .options-body { padding: 6px 14px; gap: 5px; }
+  .options-return-row { padding-top: 8px; }
+  .options-return-confirm { padding: 8px 10px; gap: 6px; }
+}
